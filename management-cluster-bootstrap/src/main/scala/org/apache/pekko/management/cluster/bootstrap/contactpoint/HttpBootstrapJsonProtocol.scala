@@ -13,28 +13,38 @@
 
 package org.apache.pekko.management.cluster.bootstrap.contactpoint
 
+import com.github.pjfanning.pekkohttpjsoniterscala.JsoniterScalaSupport
+import com.github.plokhotnyuk.jsoniter_scala.core.{ JsonReader, JsonValueCodec, JsonWriter }
+import com.github.plokhotnyuk.jsoniter_scala.macros.{ CodecMakerConfig, JsonCodecMaker }
 import org.apache.pekko
 import pekko.actor.{ Address, AddressFromURIString }
-import pekko.http.scaladsl.marshallers.sprayjson.SprayJsonSupport
-import spray.json.{ DefaultJsonProtocol, JsString, JsValue, RootJsonFormat }
 
-trait HttpBootstrapJsonProtocol extends SprayJsonSupport with DefaultJsonProtocol {
+trait HttpBootstrapJsonProtocol extends JsoniterScalaSupport {
   import HttpBootstrapJsonProtocol._
 
-  implicit object AddressFormat extends RootJsonFormat[Address] {
-    override def read(json: JsValue): Address = json match {
-      case JsString(s) => AddressFromURIString.parse(s)
-      case invalid     => throw new IllegalArgumentException(s"Illegal address value! Was [$invalid]")
+  implicit object AddressFormat extends JsonValueCodec[Address] {
+    override def decodeValue(in: JsonReader, default: Address): Address = {
+      val s = in.readString(null)
+      if (s eq null) in.decodeError("Illegal address value! Was [null]")
+      else AddressFromURIString.parse(s)
     }
 
-    override def write(obj: Address): JsValue = JsString(obj.toString)
+    override def encodeValue(x: Address, out: JsonWriter): Unit = out.writeVal(x.toString)
+
+    override def nullValue: Address = null
   }
-  implicit val SeedNodeFormat: RootJsonFormat[SeedNode] = jsonFormat1(SeedNode.apply)
-  implicit val ClusterMemberFormat: RootJsonFormat[ClusterMember] = jsonFormat4(ClusterMember.apply)
-  implicit val ClusterMembersFormat: RootJsonFormat[SeedNodes] = jsonFormat2(SeedNodes.apply)
+  implicit val SeedNodeFormat: JsonValueCodec[SeedNode] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val ClusterMemberFormat: JsonValueCodec[ClusterMember] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val ClusterMembersFormat: JsonValueCodec[SeedNodes] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
 }
 
-object HttpBootstrapJsonProtocol extends DefaultJsonProtocol {
+object HttpBootstrapJsonProtocol {
 
   final case class SeedNode(address: Address)
 

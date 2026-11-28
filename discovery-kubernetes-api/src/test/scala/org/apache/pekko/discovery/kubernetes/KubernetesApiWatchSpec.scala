@@ -17,6 +17,7 @@
 
 package org.apache.pekko.discovery.kubernetes
 
+import com.github.plokhotnyuk.jsoniter_scala.core.readFromString
 import com.typesafe.config.ConfigFactory
 import org.apache.pekko
 import pekko.Done
@@ -554,8 +555,7 @@ class KubernetesApiWatchSpec extends AnyWordSpecLike with Matchers with BeforeAn
         10.seconds)
 
       frames should ===(Seq(line))
-      JsonFormat.watchEventFormat
-        .read(spray.json.JsonParser(frames.head))
+      readFromString(frames.head)(JsonFormat.watchEventFormat)
         .pod
         .metadata
         .flatMap(_.name) should ===(Some("pød-ü-✈"))

@@ -13,17 +13,18 @@
 
 package org.apache.pekko.discovery.kubernetes
 
+import java.nio.charset.StandardCharsets
+
+import com.github.pjfanning.pekkohttpjsoniterscala.JsoniterScalaSupport
+import com.github.plokhotnyuk.jsoniter_scala.core.{ JsonReader, JsonValueCodec, JsonWriter }
+import com.github.plokhotnyuk.jsoniter_scala.macros.{ CodecMakerConfig, JsonCodecMaker }
 import org.apache.pekko
 import pekko.annotation.InternalApi
 import pekko.discovery.kubernetes.PodList.{
   Added,
   Bookmark,
-  Container,
-  ContainerPort,
-  ContainerStatus,
   Deleted,
   Error,
-  ListMeta,
   Metadata,
   Modified,
   Pod,
@@ -32,62 +33,132 @@ import pekko.discovery.kubernetes.PodList.{
   WatchEvent,
   WatchEventType
 }
-import pekko.http.scaladsl.marshallers.sprayjson.SprayJsonSupport
-import spray.json._
 
 /**
  * INTERNAL API
  */
-@InternalApi private[pekko] object JsonFormat extends SprayJsonSupport with DefaultJsonProtocol {
-  implicit val containerPortFormat: JsonFormat[ContainerPort] = jsonFormat2(ContainerPort.apply)
-  implicit val containerFormat: JsonFormat[Container] = jsonFormat2(Container.apply)
-  implicit val podSpecFormat: JsonFormat[PodSpec] = jsonFormat1(PodSpec.apply)
-  implicit val containerStatusFormat: JsonFormat[ContainerStatus] = jsonFormat2(ContainerStatus.apply)
-  implicit val podStatusFormat: JsonFormat[PodStatus] = jsonFormat3(PodStatus.apply)
-  implicit val metadataFormat: JsonFormat[Metadata] = jsonFormat4(Metadata.apply)
-  implicit val podFormat: JsonFormat[Pod] = jsonFormat3(Pod.apply)
-  implicit val listMetaFormat: JsonFormat[ListMeta] = jsonFormat1(ListMeta.apply)
-  implicit val podListFormat: RootJsonFormat[PodList] = jsonFormat2(PodList.apply)
-
-  implicit val watchEventTypeFormat: JsonFormat[WatchEventType] = new JsonFormat[WatchEventType] {
-    def write(obj: WatchEventType): JsValue = obj match {
-      case Added    => JsString("ADDED")
-      case Modified => JsString("MODIFIED")
-      case Deleted  => JsString("DELETED")
-      case Bookmark => JsString("BOOKMARK")
-      case Error    => JsString("ERROR")
-    }
-
-    def read(json: JsValue): WatchEventType = json match {
-      case JsString("ADDED")    => Added
-      case JsString("MODIFIED") => Modified
-      case JsString("DELETED")  => Deleted
-      case JsString("BOOKMARK") => Bookmark
-      case JsString("ERROR")    => Error
-      case other                => throw new DeserializationException(s"Unknown watch event type: $other")
-    }
+@InternalApi private[pekko] object JsonFormat extends JsoniterScalaSupport {
+  // Only the keys of `ContainerStatus.state` are used, so its values are skipped rather than read.
+  private implicit val unitFormat: JsonValueCodec[Unit] = new JsonValueCodec[Unit] {
+    def decodeValue(in: JsonReader, default: Unit): Unit = in.skip()
+    def encodeValue(x: Unit, out: JsonWriter): Unit = out.writeVal(1)
+    def nullValue: Unit = ()
   }
 
-  implicit val watchEventFormat: RootJsonFormat[WatchEvent] = new RootJsonFormat[WatchEvent] {
-    def write(obj: WatchEvent): JsValue =
-      JsObject("type" -> obj.eventType.toJson, "object" -> obj.pod.toJson)
+  private implicit val podStatusFormat: JsonValueCodec[PodStatus] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val podFormat: JsonValueCodec[Pod] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val podListFormat: JsonValueCodec[PodList] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
 
-    def read(json: JsValue): WatchEvent = json.asJsObject("WatchEvent expected") match {
-      case JsObject(fields) =>
-        fields("type").convertTo[WatchEventType] match {
+  implicit val watchEventTypeFormat: JsonValueCodec[WatchEventType] = new JsonValueCodec[WatchEventType] {
+    def decodeValue(in: JsonReader, default: WatchEventType): WatchEventType = in.readString(null) match {
+      case "ADDED"    => Added
+      case "MODIFIED" => Modified
+      case "DELETED"  => Deleted
+      case "BOOKMARK" => Bookmark
+      case "ERROR"    => Error
+      case other      => in.decodeError(s"Unknown watch event type: $other")
+    }
+
+    def encodeValue(x: WatchEventType, out: JsonWriter): Unit = out.writeVal(x match {
+      case Added    => "ADDED"
+      case Modified => "MODIFIED"
+      case Deleted  => "DELETED"
+      case Bookmark => "BOOKMARK"
+      case Error    => "ERROR"
+    })
+
+    def nullValue: WatchEventType = null
+  }
+
+  /** A scalar field of a `Status`, kept as text whatever its JSON type is. */
+  private final case class StatusField(text: String)
+
+  private implicit val statusFieldFormat: JsonValueCodec[StatusField] = new JsonValueCodec[StatusField] {
+    def decodeValue(in: JsonReader, default: StatusField): StatusField = {
+      val isString = in.isNextToken('"')
+      in.rollbackToken()
+      if (isString) StatusField(in.readString(null))
+      else StatusField(new String(in.readRawValAsBytes(), StandardCharsets.UTF_8).trim)
+    }
+    def encodeValue(x: StatusField, out: JsonWriter): Unit = out.writeVal(x.text)
+    def nullValue: StatusField = null
+  }
+
+  /** The `status` of a watched object: an object for a pod, but a plain string for a `Status`. */
+  private final case class WatchObjectStatus(podStatus: Option[PodStatus])
+
+  private implicit val watchObjectStatusFormat: JsonValueCodec[WatchObjectStatus] =
+    new JsonValueCodec[WatchObjectStatus] {
+      def decodeValue(in: JsonReader, default: WatchObjectStatus): WatchObjectStatus = {
+        val isObject = in.isNextToken('{')
+        in.rollbackToken()
+        if (isObject) WatchObjectStatus(Some(podStatusFormat.decodeValue(in, podStatusFormat.nullValue)))
+        else {
+          in.skip()
+          WatchObjectStatus(None)
+        }
+      }
+      def encodeValue(x: WatchObjectStatus, out: JsonWriter): Unit = x.podStatus match {
+        case Some(podStatus) => podStatusFormat.encodeValue(podStatus, out)
+        case None            => out.writeNull()
+      }
+      def nullValue: WatchObjectStatus = null
+    }
+
+  /**
+   * What a watch event carries as its `object`: a pod or, for an `ERROR` event, a `Status`. Which of the
+   * two it is depends on the event's `type`, which need not come before the `object`, so this reads the
+   * fields of both.
+   */
+  private final case class WatchObject(
+      spec: Option[PodSpec],
+      status: Option[WatchObjectStatus],
+      metadata: Option[Metadata],
+      code: Option[StatusField],
+      reason: Option[StatusField],
+      message: Option[StatusField])
+
+  private final case class RawWatchEvent(`type`: WatchEventType, `object`: Option[WatchObject])
+
+  private val rawWatchEventFormat: JsonValueCodec[RawWatchEvent] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+
+  implicit val watchEventFormat: JsonValueCodec[WatchEvent] = new JsonValueCodec[WatchEvent] {
+    def decodeValue(in: JsonReader, default: WatchEvent): WatchEvent = {
+      val raw = rawWatchEventFormat.decodeValue(in, rawWatchEventFormat.nullValue)
+      if (raw eq null) in.decodeError("WatchEvent expected")
+      else
+        raw.`type` match {
           case Error =>
             // the object is a `Status` - whose own `status` field is a string - so it cannot be read as a pod
-            val status = fields.get("object").collect { case JsObject(s) => s }.getOrElse(Map.empty[String, JsValue])
-            val message = Seq("code", "reason", "message").flatMap(key =>
-              status.get(key).map {
-                case JsString(value) => s"$key=$value"
-                case value           => s"$key=$value"
-              })
+            val message = raw.`object`.toList
+              .flatMap(status => List("code" -> status.code, "reason" -> status.reason, "message" -> status.message))
+              .collect { case (key, Some(field)) => s"$key=${field.text}" }
             WatchEvent(Error, Pod(None, None, None), if (message.isEmpty) None else Some(message.mkString(", ")))
           case eventType =>
-            WatchEvent(eventType, fields("object").convertTo[Pod])
+            raw.`object` match {
+              case Some(pod) => WatchEvent(eventType, Pod(pod.spec, pod.status.flatMap(_.podStatus), pod.metadata))
+              case None      => in.decodeError("WatchEvent without an object")
+            }
         }
-      case other => throw new DeserializationException(s"Expected JsObject, got $other")
     }
+
+    def encodeValue(x: WatchEvent, out: JsonWriter): Unit = {
+      out.writeObjectStart()
+      out.writeNonEscapedAsciiKey("type")
+      watchEventTypeFormat.encodeValue(x.eventType, out)
+      out.writeNonEscapedAsciiKey("object")
+      podFormat.encodeValue(x.pod, out)
+      out.writeObjectEnd()
+    }
+
+    def nullValue: WatchEvent = null
   }
 }

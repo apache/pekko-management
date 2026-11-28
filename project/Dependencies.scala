@@ -26,6 +26,8 @@ object Dependencies {
   val awsSdkVersion = "1.12.797"
   val guavaVersion = "33.8.0-jre"
   val jacksonVersion = "2.23.0"
+  val jsoniterScalaVersion = "2.43.0"
+  val pekkoHttpJsonVersion = "4.0.0"
 
   val log4j2Version = "2.26.1"
   val logbackVersion = "1.6.8"
@@ -41,6 +43,13 @@ object Dependencies {
     // Specifying guava dependency because older transitive dependency has security vulnerability
     "com.google.guava" % "guava" % guavaVersion)
 
+  // EXPERIMENT: jsoniter-scala in place of spray-json, see https://github.com/pjfanning/pekko-http-json
+  private val jsoniterScala = Seq(
+    "com.github.pjfanning" %% "pekko-http-jsoniter-scala" % pekkoHttpJsonVersion,
+    "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-core" % jsoniterScalaVersion,
+    // the macros are only needed to compile the codecs
+    "com.github.plokhotnyuk.jsoniter-scala" %% "jsoniter-scala-macros" % jsoniterScalaVersion % Provided)
+
   private val wireMockDependencies = Seq(
     "org.wiremock" % "wiremock" % "3.13.2" % Test)
 
@@ -54,12 +63,11 @@ object Dependencies {
     "org.apache.pekko" %% "pekko-slf4j" % pekkoVersion % Test,
     "ch.qos.logback" % "logback-classic" % logbackVersion % Test) ++ jacksonDatabind ++ jacksonDatatype // consul depends on insecure version of jackson
 
-  val discoveryKubernetesApi = Seq(
+  val discoveryKubernetesApi = jsoniterScala ++ Seq(
     "org.apache.pekko" %% "pekko-actor" % pekkoVersion,
     "org.apache.pekko" %% "pekko-discovery" % pekkoVersion,
     "org.apache.pekko" %% "pekko-stream" % pekkoVersion,
     "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test)
 
   val discoveryAwsApi = Seq(
@@ -69,12 +77,11 @@ object Dependencies {
     "com.amazonaws" % "aws-java-sdk-ecs" % awsSdkVersion,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test) ++ jacksonDatabind // aws-java-sdk depends on insecure version of jackson
 
-  val discoveryAwsApiAsync = Seq(
+  val discoveryAwsApiAsync = jsoniterScala ++ Seq(
     "org.apache.pekko" %% "pekko-actor" % pekkoVersion,
     "org.apache.pekko" %% "pekko-discovery" % pekkoVersion,
     "org.apache.pekko" %% "pekko-stream" % pekkoVersion,
     "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
     ("software.amazon.awssdk" % "ecs" % "2.59.10").exclude("software.amazon.awssdk", "apache-client"),
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test) ++ jacksonDatabind // aws-java-sdk depends on insecure version of jackson
 
@@ -82,7 +89,6 @@ object Dependencies {
     "org.apache.pekko" %% "pekko-actor" % pekkoVersion,
     "org.apache.pekko" %% "pekko-stream" % pekkoVersion,
     "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
     "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test,
     "org.apache.pekko" %% "pekko-cluster" % pekkoVersion % Test,
     "org.apache.pekko" %% "pekko-http-testkit" % pekkoHttpVersion % Test,
@@ -99,7 +105,6 @@ object Dependencies {
     "org.slf4j" % "slf4j-api" % slf4jVersion,
     "ch.qos.logback" % "logback-classic" % logbackVersion,
     "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test,
     "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test,
     "org.apache.pekko" %% "pekko-http-testkit" % pekkoHttpVersion % Test)
@@ -113,48 +118,47 @@ object Dependencies {
     "org.apache.logging.log4j" % "log4j-api" % log4j2Version,
     "org.apache.logging.log4j" % "log4j-slf4j2-impl" % log4j2Version,
     "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test,
     "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test,
     "org.apache.pekko" %% "pekko-http-testkit" % pekkoHttpVersion % Test)
 
-  val managementClusterHttp = Seq(
+  val managementClusterHttp = jsoniterScala ++ Seq(
     "org.apache.pekko" %% "pekko-cluster" % pekkoVersion,
     "org.apache.pekko" %% "pekko-cluster-sharding" % pekkoVersion,
     "org.apache.pekko" %% "pekko-http-core" % pekkoHttpVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
+    "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
     "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test,
     "org.mockito" % "mockito-core" % "5.25.0" % Test,
     "org.apache.pekko" %% "pekko-http-testkit" % pekkoHttpVersion % Test,
     "org.apache.pekko" %% "pekko-distributed-data" % pekkoVersion % Test,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test)
 
-  val managementClusterBootstrap = Seq(
+  val managementClusterBootstrap = jsoniterScala ++ Seq(
     "org.apache.pekko" %% "pekko-discovery" % pekkoVersion,
     "org.apache.pekko" %% "pekko-cluster" % pekkoVersion,
     "org.apache.pekko" %% "pekko-http-core" % pekkoHttpVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
+    "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
+    // only to check that the contact point protocol is still what spray-json reads and writes
+    "io.spray" %% "spray-json" % "1.3.6" % Test,
     "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test,
     "org.apache.pekko" %% "pekko-http-testkit" % pekkoHttpVersion % Test,
     "org.apache.pekko" %% "pekko-distributed-data" % pekkoVersion % Test,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test)
 
-  val rollingUpdateKubernetes = Seq(
+  val rollingUpdateKubernetes = jsoniterScala ++ Seq(
     "org.apache.pekko" %% "pekko-actor" % pekkoVersion,
     "org.apache.pekko" %% "pekko-cluster" % pekkoVersion,
     "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
     "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test) ++
     wireMockDependencies
 
-  val leaseKubernetes = Seq(
+  val leaseKubernetes = jsoniterScala ++ Seq(
     "org.apache.pekko" %% "pekko-actor" % pekkoVersion,
     "org.apache.pekko" %% "pekko-coordination" % pekkoVersion,
     "org.apache.pekko" %% "pekko-stream" % pekkoVersion,
     "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
     "org.apache.pekko" %% "pekko-slf4j" % pekkoVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test,
     "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test) ++
     wireMockDependencies

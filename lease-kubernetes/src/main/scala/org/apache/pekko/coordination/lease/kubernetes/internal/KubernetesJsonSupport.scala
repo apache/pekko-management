@@ -13,10 +13,11 @@
 
 package org.apache.pekko.coordination.lease.kubernetes.internal
 
+import com.github.pjfanning.pekkohttpjsoniterscala.JsoniterScalaSupport
+import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
+import com.github.plokhotnyuk.jsoniter_scala.macros.{ CodecMakerConfig, JsonCodecMaker }
 import org.apache.pekko
 import pekko.annotation.InternalApi
-import pekko.http.scaladsl.marshallers.sprayjson.SprayJsonSupport
-import spray.json.{ DefaultJsonProtocol, JsonFormat, RootJsonFormat }
 
 /**
  * INTERNAL API
@@ -60,10 +61,21 @@ case class NativeSpec(holderIdentity: String, acquireTime: String)
  * INTERNAL API
  */
 @InternalApi
-trait KubernetesJsonSupport extends SprayJsonSupport with DefaultJsonProtocol {
-  implicit val metadataFormat: JsonFormat[Metadata] = jsonFormat2(Metadata.apply)
-  implicit val specFormat: JsonFormat[Spec] = jsonFormat2(Spec.apply)
-  implicit val nativeSpecFormat: JsonFormat[NativeSpec] = jsonFormat2(NativeSpec.apply)
-  implicit val leaseCustomResourceFormat: RootJsonFormat[LeaseCustomResource] = jsonFormat4(LeaseCustomResource.apply)
-  implicit val leaseNativeResourceFormat: RootJsonFormat[NativeLeaseResource] = jsonFormat4(NativeLeaseResource.apply)
+trait KubernetesJsonSupport extends JsoniterScalaSupport {
+  // `kind` and `apiVersion` have default values, which the API server nevertheless has to be sent
+  implicit val metadataFormat: JsonValueCodec[Metadata] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val specFormat: JsonValueCodec[Spec] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val nativeSpecFormat: JsonValueCodec[NativeSpec] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val leaseCustomResourceFormat: JsonValueCodec[LeaseCustomResource] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val leaseNativeResourceFormat: JsonValueCodec[NativeLeaseResource] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
 }

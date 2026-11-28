@@ -16,6 +16,7 @@ import com.amazonaws.services.cloudformation.AmazonCloudFormationClientBuilder
 import com.amazonaws.services.cloudformation.model._
 import com.amazonaws.services.ec2.AmazonEC2ClientBuilder
 import com.amazonaws.services.ec2.model.{ DescribeInstancesRequest, Filter, Reservation }
+import com.github.plokhotnyuk.jsoniter_scala.core.readFromString
 import org.apache.pekko
 import pekko.actor.ActorSystem
 import pekko.event.Logging
@@ -29,7 +30,6 @@ import org.scalatest.concurrent.{ Eventually, ScalaFutures }
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.time.{ Seconds, Span, SpanSugar }
-import spray.json._
 
 import scala.concurrent.{ Await, Future }
 import scala.jdk.CollectionConverters._
@@ -199,7 +199,7 @@ class IntegrationTest extends AnyFunSuite with Eventually with BeforeAndAfterAll
           result._1 should ===(200)
           result._2 should not be empty
 
-          val clusterMembers = result._2.parseJson.convertTo[ClusterMembers]
+          val clusterMembers = readFromString[ClusterMembers](result._2)
 
           clusterMembers.members should have size instanceCount
           clusterMembers.members.count(_.status == "Up") should ===(instanceCount)

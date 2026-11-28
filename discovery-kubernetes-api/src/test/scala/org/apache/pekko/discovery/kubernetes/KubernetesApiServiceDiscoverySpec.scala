@@ -14,6 +14,7 @@
 package org.apache.pekko.discovery.kubernetes
 
 import java.net.InetAddress
+import com.github.plokhotnyuk.jsoniter_scala.core.readFromString
 import PodList._
 import org.apache.pekko
 import pekko.actor.ActorSystem
@@ -143,8 +144,7 @@ class KubernetesApiServiceDiscoverySpec extends AnyWordSpec with Matchers {
     "ignore running pods where the Pekko container is waiting" in {
       val podList = {
         val data = resourceAsString("multi-container-pod.json")
-        import spray.json._
-        JsonFormat.podListFormat.read(data.parseJson)
+        readFromString(data)(JsonFormat.podListFormat)
       }
 
       KubernetesApiServiceDiscovery.targets(
@@ -171,8 +171,7 @@ class KubernetesApiServiceDiscoverySpec extends AnyWordSpec with Matchers {
     "ignore pending pods" in {
       val podList = {
         val data = resourceAsString("multi-container-pod-pending.json")
-        import spray.json._
-        JsonFormat.podListFormat.read(data.parseJson)
+        readFromString(data)(JsonFormat.podListFormat)
       }
 
       podList.items.flatMap(_.status.map(_.containerStatuses)) shouldBe List(None)

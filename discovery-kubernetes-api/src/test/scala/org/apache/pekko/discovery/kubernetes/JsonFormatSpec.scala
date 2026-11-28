@@ -13,7 +13,7 @@
 
 package org.apache.pekko.discovery.kubernetes
 
-import spray.json._
+import com.github.plokhotnyuk.jsoniter_scala.core.readFromString
 import scala.io.Source
 
 import PodList._
@@ -25,7 +25,7 @@ class JsonFormatSpec extends AnyWordSpec with Matchers {
     val data = resourceAsString("pods.json")
 
     "work" in {
-      JsonFormat.podListFormat.read(data.parseJson) shouldBe PodList(
+      readFromString(data)(JsonFormat.podListFormat) shouldBe PodList(
         List(
           Pod(
             Some(PodSpec(List(Container(
@@ -99,7 +99,7 @@ class JsonFormatSpec extends AnyWordSpec with Matchers {
     "parse watch events" in {
       val watchData = resourceAsString("watch-events.json")
       val lines = watchData.split("\n").filter(_.nonEmpty)
-      val events = lines.map(line => JsonFormat.watchEventFormat.read(line.parseJson))
+      val events = lines.map(line => readFromString(line)(JsonFormat.watchEventFormat))
 
       events should have size 3
       events(0).eventType shouldBe Added
@@ -117,7 +117,7 @@ class JsonFormatSpec extends AnyWordSpec with Matchers {
         """{"type":"ERROR","object":{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure",""" +
         """"message":"too old resource version: 100 (2000)","reason":"Expired","code":410}}"""
 
-      val event = JsonFormat.watchEventFormat.read(line.parseJson)
+      val event = readFromString(line)(JsonFormat.watchEventFormat)
 
       event.eventType shouldBe Error
       event.errorMessage.getOrElse("") should (include("410").and(include("Expired")).and(include("too old")))
@@ -127,7 +127,7 @@ class JsonFormatSpec extends AnyWordSpec with Matchers {
       val line =
         """{"type":"BOOKMARK","object":{"kind":"Pod","apiVersion":"v1","metadata":{"resourceVersion":"12746"}}}"""
 
-      val event = JsonFormat.watchEventFormat.read(line.parseJson)
+      val event = readFromString(line)(JsonFormat.watchEventFormat)
 
       event.eventType shouldBe Bookmark
       event.pod.metadata.flatMap(_.resourceVersion) shouldBe Some("12746")

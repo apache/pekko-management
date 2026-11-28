@@ -13,11 +13,10 @@
 
 package org.apache.pekko.rollingupdate.kubernetes
 
+import com.github.pjfanning.pekkohttpjsoniterscala.JsoniterScalaSupport
+import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
+import com.github.plokhotnyuk.jsoniter_scala.macros.{ CodecMakerConfig, JsonCodecMaker }
 import org.apache.pekko.annotation.InternalApi
-import org.apache.pekko.http.scaladsl.marshallers.sprayjson.SprayJsonSupport
-import spray.json.DefaultJsonProtocol
-import spray.json.JsonFormat
-import spray.json.RootJsonFormat
 
 /**
  * INTERNAL API
@@ -81,18 +80,37 @@ case class Spec(pods: Seq[PodCost])
  * INTERNAL API
  */
 @InternalApi
-trait KubernetesJsonSupport extends SprayJsonSupport with DefaultJsonProtocol {
-  implicit val metadataFormat: JsonFormat[Metadata] = jsonFormat2(Metadata.apply)
-  implicit val podCostFormat: JsonFormat[PodCost] = jsonFormat5(PodCost.apply)
-  implicit val specFormat: JsonFormat[Spec] = jsonFormat1(Spec.apply)
-  implicit val podCostCustomResourceFormat: RootJsonFormat[PodCostCustomResource] = jsonFormat4(
-    PodCostCustomResource.apply)
+trait KubernetesJsonSupport extends JsoniterScalaSupport {
+  implicit val metadataFormat: JsonValueCodec[Metadata] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val podCostFormat: JsonValueCodec[PodCost] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val specFormat: JsonValueCodec[Spec] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val podCostCustomResourceFormat: JsonValueCodec[PodCostCustomResource] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
 
-  implicit val podOwnerRefFormat: JsonFormat[PodOwnerRef] = jsonFormat2(PodOwnerRef.apply)
-  implicit val podMetadataFormat: JsonFormat[PodMetadata] = jsonFormat1(PodMetadata.apply)
-  implicit val podFormat: RootJsonFormat[Pod] = jsonFormat1(Pod.apply)
+  implicit val podOwnerRefFormat: JsonValueCodec[PodOwnerRef] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val podMetadataFormat: JsonValueCodec[PodMetadata] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val podFormat: JsonValueCodec[Pod] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
 
-  implicit val replicaAnnotationFormat: JsonFormat[ReplicaAnnotation] = jsonFormat1(ReplicaAnnotation.apply)
-  implicit val replicaSetMetadataFormat: JsonFormat[ReplicaSetMetadata] = jsonFormat1(ReplicaSetMetadata.apply)
-  implicit val podReplicaSetFormat: RootJsonFormat[ReplicaSet] = jsonFormat1(ReplicaSet.apply)
+  implicit val replicaAnnotationFormat: JsonValueCodec[ReplicaAnnotation] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val replicaSetMetadataFormat: JsonValueCodec[ReplicaSetMetadata] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val podReplicaSetFormat: JsonValueCodec[ReplicaSet] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
 }

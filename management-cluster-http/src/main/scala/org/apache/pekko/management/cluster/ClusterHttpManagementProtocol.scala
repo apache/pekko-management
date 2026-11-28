@@ -13,10 +13,11 @@
 
 package org.apache.pekko.management.cluster
 
+import com.github.pjfanning.pekkohttpjsoniterscala.JsoniterScalaSupport
+import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
+import com.github.plokhotnyuk.jsoniter_scala.macros.{ CodecMakerConfig, JsonCodecMaker }
 import org.apache.pekko
 import pekko.annotation.InternalApi
-import pekko.http.scaladsl.marshallers.sprayjson.SprayJsonSupport
-import spray.json.{ DefaultJsonProtocol, RootJsonFormat }
 
 import scala.collection.immutable
 
@@ -55,14 +56,26 @@ final case class ShardDetails(regions: Seq[ShardRegionInfo])
     Vector(Down, Leave, Join).find(_.toString.equalsIgnoreCase(value))
 }
 
-trait ClusterHttpManagementJsonProtocol extends SprayJsonSupport with DefaultJsonProtocol {
-  implicit val clusterUnreachableMemberFormat: RootJsonFormat[ClusterUnreachableMember] =
-    jsonFormat2(ClusterUnreachableMember.apply)
-  implicit val clusterMemberFormat: RootJsonFormat[ClusterMember] = jsonFormat4(ClusterMember.apply)
-  implicit val clusterMembersFormat: RootJsonFormat[ClusterMembers] = jsonFormat6(ClusterMembers.apply)
-  implicit val clusterMemberMessageFormat: RootJsonFormat[ClusterHttpManagementMessage] =
-    jsonFormat1(ClusterHttpManagementMessage.apply)
-  implicit val shardEntityTypeKeysFormat: RootJsonFormat[ShardEntityTypeKeys] = jsonFormat1(ShardEntityTypeKeys.apply)
-  implicit val shardRegionInfoFormat: RootJsonFormat[ShardRegionInfo] = jsonFormat2(ShardRegionInfo.apply)
-  implicit val shardDetailsFormat: RootJsonFormat[ShardDetails] = jsonFormat1(ShardDetails.apply)
+trait ClusterHttpManagementJsonProtocol extends JsoniterScalaSupport {
+  implicit val clusterUnreachableMemberFormat: JsonValueCodec[ClusterUnreachableMember] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val clusterMemberFormat: JsonValueCodec[ClusterMember] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val clusterMembersFormat: JsonValueCodec[ClusterMembers] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val clusterMemberMessageFormat: JsonValueCodec[ClusterHttpManagementMessage] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val shardEntityTypeKeysFormat: JsonValueCodec[ShardEntityTypeKeys] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val shardRegionInfoFormat: JsonValueCodec[ShardRegionInfo] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
+  implicit val shardDetailsFormat: JsonValueCodec[ShardDetails] = JsonCodecMaker.make(
+    CodecMakerConfig.withTransientDefault(false).withTransientEmpty(false).withRequireCollectionFields(
+      true).withRequireDefaultFields(true))
 }

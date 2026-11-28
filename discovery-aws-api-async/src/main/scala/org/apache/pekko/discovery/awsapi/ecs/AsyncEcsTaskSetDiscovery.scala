@@ -23,6 +23,9 @@ import scala.jdk.CollectionConverters._
 import scala.jdk.FutureConverters._
 import scala.util.Try
 
+import com.github.pjfanning.pekkohttpjsoniterscala.JsoniterScalaSupport._
+import com.github.plokhotnyuk.jsoniter_scala.core.JsonValueCodec
+import com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker
 import org.apache.pekko
 import pekko.Done
 import pekko.actor.{ ActorSystem, CoordinatedShutdown }
@@ -30,7 +33,6 @@ import pekko.annotation.ApiMayChange
 import pekko.discovery.ServiceDiscovery.{ Resolved, ResolvedTarget }
 import pekko.discovery.awsapi.ecs.AsyncEcsTaskSetDiscovery.resolveTasks
 import pekko.discovery.{ Lookup, ServiceDiscovery }
-import pekko.http.scaladsl.marshallers.sprayjson.SprayJsonSupport._
 import pekko.http.scaladsl.model._
 import pekko.http.scaladsl.unmarshalling.Unmarshal
 import pekko.http.scaladsl.{ Http, HttpExt }
@@ -47,8 +49,6 @@ import software.amazon.awssdk.services.ecs.model.{
   Task,
   TaskField
 }
-import spray.json.DefaultJsonProtocol._
-import spray.json.RootJsonFormat
 
 @ApiMayChange
 class AsyncEcsTaskSetDiscovery(system: ActorSystem) extends ServiceDiscovery {
@@ -142,7 +142,7 @@ object AsyncEcsTaskSetDiscovery {
   private case class TaskMetadata(TaskARN: String)
   private case class TaskSet(value: String) extends AnyVal
 
-  private implicit val orderFormat: RootJsonFormat[TaskMetadata] = jsonFormat1(TaskMetadata.apply)
+  private implicit val orderFormat: JsonValueCodec[TaskMetadata] = JsonCodecMaker.make
 
   private val ECS_CONTAINER_METADATA_URI_PATH = "ECS_CONTAINER_METADATA_URI"
 

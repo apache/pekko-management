@@ -28,6 +28,7 @@ import scala.concurrent.duration._
 import scala.util.Try
 import scala.util.control.{ NoStackTrace, NonFatal }
 
+import com.github.plokhotnyuk.jsoniter_scala.core.readFromString
 import org.apache.pekko
 import pekko.Done
 import pekko.actor.{ ActorSystem, Cancellable, CoordinatedShutdown }
@@ -49,7 +50,6 @@ import pekko.pki.kubernetes.PemManagersProvider
 import pekko.stream.{ KillSwitches, StreamLimitReachedException, UniqueKillSwitch }
 import pekko.stream.scaladsl.{ Framing, Keep, Sink, Source }
 import pekko.util.ByteString
-import spray.json._
 
 object KubernetesApiServiceDiscovery {
 
@@ -668,7 +668,7 @@ class KubernetesApiServiceDiscovery(settings: Settings)(
         // An event that cannot be applied fails the stream, so that none of the events after it are
         // applied either: they would advance the resume point past a change the cache does not have.
         val event =
-          try JsonFormat.watchEventFormat.read(line.parseJson)
+          try readFromString(line)(JsonFormat.watchEventFormat)
           catch {
             case NonFatal(ex) =>
               throw new WatchEventNotAppliedException(s"Failed to parse watch event: ${ex.getMessage}")
