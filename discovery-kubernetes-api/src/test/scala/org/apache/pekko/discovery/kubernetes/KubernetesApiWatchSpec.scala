@@ -17,6 +17,7 @@
 
 package org.apache.pekko.discovery.kubernetes
 
+import com.github.plokhotnyuk.jsoniter_scala.core.readFromArray
 import com.typesafe.config.ConfigFactory
 import org.apache.pekko
 import pekko.Done
@@ -268,6 +269,26 @@ class KubernetesApiWatchSpec extends AnyWordSpecLike with Matchers with BeforeAn
         entity = HttpEntity(
           ContentTypes.`application/json`,
           Source.single(ByteString(first)).concat(Source.future(rest))))
+
+    // Events are parsed from the bytes of their frame. A frame is a slice of the chunk it arrived in when
+    // that chunk carries more than one event, and a pod name need not be ASCII.
+    "apply every event of a chunk that carries several, whatever characters they contain" in {
+      val state = new WatchState
+      val rest = Promise[ByteString]()
+      try {
+        discovery.processWatchStream(watchResponse(watchEventLine("ADDED", "pod-a", "100"), rest.future), setup,
+          "app=svc", state)
+        eventually(state.resourceVersion.get() should ===(Some("100")))
+
+        rest.success(
+          ByteString(
+            watchEventLine("ADDED", "pød-ü-✈", "101") + watchEventLine("ADDED", "pod-c", "102") +
+            watchEventLine("DELETED", "pod-a", "103")))
+
+        eventually(state.resourceVersion.get() should ===(Some("103")))
+        cachedNames(state) should ===(Set("pød-ü-✈", "pod-c"))
+      } finally state.stop()
+    }
 
     // The cache has missed a change, so neither carrying on nor resuming from a later version is safe.
     "resync from a fresh list after an event that cannot be applied, without applying the events after it" in {
@@ -549,13 +570,12 @@ class KubernetesApiWatchSpec extends AnyWordSpecLike with Matchers with BeforeAn
       val frames = Await.result(
         Source(List(head, tail))
           .via(Framing.delimiter(ByteString("\n"), settings.watchMaxFrameLength, allowTruncation = true))
-          .map(_.utf8String)
           .runWith(Sink.seq),
         10.seconds)
 
-      frames should ===(Seq(line))
-      JsonFormat.watchEventFormat
-        .read(spray.json.JsonParser(frames.head))
+      frames.map(_.utf8String) should ===(Seq(line))
+      // parsed from the bytes of the frame, as the watch stream does
+      readFromArray(frames.head.toArrayUnsafe())(JsonFormat.watchEventFormat)
         .pod
         .metadata
         .flatMap(_.name) should ===(Some("pød-ü-✈"))

@@ -28,7 +28,6 @@ import pekko.actor.Address
 import pekko.discovery.ServiceDiscovery.ResolvedTarget
 import pekko.event.Logging
 import pekko.http.scaladsl.Http
-import pekko.http.scaladsl.marshallers.sprayjson.SprayJsonSupport
 import pekko.http.scaladsl.model.Uri
 import pekko.http.scaladsl.server.Directives._
 import pekko.http.scaladsl.server.Route
@@ -61,7 +60,6 @@ class HttpContactPointBootstrapBasicAuthSpec
     with Matchers
     with ScalaFutures
     with BeforeAndAfterAll
-    with SprayJsonSupport
     with HttpBootstrapJsonProtocol {
 
   private implicit val patience: PatienceConfig = PatienceConfig(Span(10, Seconds))

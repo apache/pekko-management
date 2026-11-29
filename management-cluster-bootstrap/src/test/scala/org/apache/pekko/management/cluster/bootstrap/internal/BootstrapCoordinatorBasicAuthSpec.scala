@@ -30,7 +30,6 @@ import pekko.actor.Props
 import pekko.discovery.{ Lookup, MockDiscovery }
 import pekko.discovery.ServiceDiscovery.{ Resolved, ResolvedTarget }
 import pekko.http.scaladsl.Http
-import pekko.http.scaladsl.marshallers.sprayjson.SprayJsonSupport
 import pekko.http.scaladsl.model.Uri
 import pekko.http.scaladsl.model.headers.Authorization
 import pekko.http.scaladsl.server.Directives._
@@ -70,7 +69,6 @@ class BootstrapCoordinatorBasicAuthSpec
     with Matchers
     with ScalaFutures
     with BeforeAndAfterAll
-    with SprayJsonSupport
     with HttpBootstrapJsonProtocol {
 
   private implicit val patience: PatienceConfig = PatienceConfig(Span(10, Seconds))
