@@ -28,7 +28,7 @@ import scala.concurrent.duration._
 import scala.util.Try
 import scala.util.control.{ NoStackTrace, NonFatal }
 
-import com.github.plokhotnyuk.jsoniter_scala.core.readFromString
+import com.github.plokhotnyuk.jsoniter_scala.core.readFromArray
 import org.apache.pekko
 import pekko.Done
 import pekko.actor.{ ActorSystem, Cancellable, CoordinatedShutdown }
@@ -283,7 +283,8 @@ class KubernetesApiServiceDiscovery(settings: Settings)(
       podList <- {
         response.status match {
           case StatusCodes.OK =>
-            log.debug("Kubernetes API entity: [{}]", entity.data.utf8String)
+            // decoding the whole response is not free, so it is only done when it is going to be logged
+            if (log.isDebugEnabled) log.debug("Kubernetes API entity: [{}]", entity.data.utf8String)
             val unmarshalled = Unmarshal(entity).to[PodList]
             unmarshalled.failed.foreach { t =>
               log.warning(
@@ -589,7 +590,8 @@ class KubernetesApiServiceDiscovery(settings: Settings)(
               Future.failed(new TimeoutException(
                 s"Kubernetes API pod list was not read within ${settings.watchListTimeout}"))
           }
-          .flatMap(bytes => Unmarshal(HttpEntity(ContentTypes.`application/json`, bytes.result())).to[PodList])
+          // parsed straight from the bytes that were read, rather than by way of another entity
+          .map(bytes => readFromArray(bytes.result().toArrayUnsafe())(JsonFormat.podListFormat))
       case other =>
         response.discardEntityBytes()
         if (other == StatusCodes.Forbidden)
@@ -662,13 +664,12 @@ class KubernetesApiServiceDiscovery(settings: Settings)(
     val (killSwitch, done) = response.entity.dataBytes
       .viaMat(KillSwitches.single)(Keep.right)
       .via(Framing.delimiter(ByteString("\n"), settings.watchMaxFrameLength, allowTruncation = true))
-      .map(_.utf8String)
       .filter(_.nonEmpty)
-      .toMat(Sink.foreach { line =>
+      .toMat(Sink.foreach { frame =>
         // An event that cannot be applied fails the stream, so that none of the events after it are
         // applied either: they would advance the resume point past a change the cache does not have.
         val event =
-          try readFromString(line)(JsonFormat.watchEventFormat)
+          try readFromArray(frame.toArrayUnsafe())(JsonFormat.watchEventFormat)
           catch {
             case NonFatal(ex) =>
               throw new WatchEventNotAppliedException(s"Failed to parse watch event: ${ex.getMessage}")
