@@ -62,6 +62,16 @@ Which licenses are compatible with Apache 2 are defined in [this doc](https://ww
 > Each license in this category requires some degree of reciprocity. This may mean that additional action is warranted in order to minimize the chance that a user of an Apache product will create a derivative work of a differently-licensed portion of an Apache product without being aware of the applicable requirements.
 
 
+## Pull request titles
+
+Describe the change in the PR title. A type prefix such as `feat:`, `fix:`, `doc:`, `test:`, or `chore:`
+is optional; a clear title without one is just as useful.
+Individual commits, including review follow-ups, do not need a type prefix. When squash-merging,
+maintainers can edit the final commit subject.
+
+For release-note PRs, keep `Release notes for <version>` in the PR title, substituting the actual version.
+The [release workflow](.github/workflows/stage-release-candidate.yml) looks for that exact wording.
+
 ## Creating Commits And Writing Commit Messages
 
 Follow these guidelines when creating public commits and writing commit messages.
