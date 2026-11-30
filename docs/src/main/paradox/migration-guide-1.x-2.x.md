@@ -55,6 +55,9 @@ The @ref:[2.0 release notes](release-notes/releases-2.0.md) list all the changes
 ### Cluster Bootstrap
 
 * `SelfAwareJoinDecider` no longer waits indefinitely for the self contact point to be set. If it has not been set, for example because the bootstrap routes were wired manually rather than obtained from `ClusterBootstrap.routes`, deciding whether this node can join itself now fails with a `TimeoutException` instead of blocking a thread forever. This only bounds the wait for a missing self contact point. It does not detect a management HTTP endpoint that failed to bind, because the self contact point is set before the endpoint is bound. ([PR908](https://github.com/apache/pekko-management/pull/908))
+* A probe request to a contact point times out after the new `probing-request-timeout` (1 second by default) and is retried after `probe-interval`, until `probing-failure-timeout` has passed without a successful probe. In 1.x a single request was given the whole `probing-failure-timeout` and was never retried, so one slow request made the node give up on the contact point. A request is never given longer than what is left of `probing-failure-timeout`. If you raised `probing-failure-timeout` because your contact points are slow to answer, raise `probing-request-timeout` as well, and keep it shorter than `probing-failure-timeout`. A warning is logged when it is not shorter. ([#209](https://github.com/apache/pekko-management/issues/209), [PR1073](https://github.com/apache/pekko-management/pull/1073))
+* `probing-failure-timeout` is measured from the first probe that is sent after a successful one, so the wait for the next probe of a contact point that answers does not count towards it. ([PR1073](https://github.com/apache/pekko-management/pull/1073))
+* Each probe uses a connection of its own, which is closed when the probe completes or times out, where 1.x used the host connection pool. `pekko.http.client` settings apply to the probes and `pekko.http.host-connection-pool` settings no longer do. ([PR1073](https://github.com/apache/pekko-management/pull/1073))
 
 ### Kubernetes API discovery
 
@@ -84,6 +87,10 @@ The @ref:[2.0 release notes](release-notes/releases-2.0.md) list all the changes
 Pekko Management:
 
 * `pekko.management.http.graceful-termination-timeout` (default `5s`) is how long to wait for requests that are in progress when the management HTTP server is stopped. ([PR909](https://github.com/apache/pekko-management/pull/909))
+
+Cluster Bootstrap, under `pekko.management.cluster.bootstrap.contact-point`:
+
+* `probing-request-timeout` (default `1 second`) is how long a single probe request to a contact point may take before it is counted as failed. ([PR1073](https://github.com/apache/pekko-management/pull/1073))
 
 Kubernetes Lease, under `pekko.coordination.lease.kubernetes`:
 
