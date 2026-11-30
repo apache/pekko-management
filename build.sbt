@@ -24,6 +24,10 @@ commands := commands.value.filterNot { command =>
 ThisBuild / resolvers += Resolver.ApacheMavenSnapshotsRepo
 ThisBuild / reproducibleBuildsCheckResolver := Resolver.ApacheMavenStagingRepo
 
+// Scala 2 inlining can leave stale method bodies after incremental compilation.
+ThisBuild / pekkoInlineEnabled :=
+  sys.props.get("pekko.scala2.optimizer").contains("true") && !sys.props.contains("pekko.no.inline")
+
 ThisBuild / javafmtFormatterCompatibleJavaVersion := 17
 
 ThisBuild / JupiterKeys.junitPlatformVersion := "6.1.3"

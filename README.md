@@ -42,6 +42,30 @@ The documentation is available at
     - Or you can add a file called `version.sbt` to the same directory that has the `build.sbt` containing something like
         - `ThisBuild / version := "1.0.0"`
 
+### Scala 2 optimizer
+
+The Scala 2 optimizer is disabled by default for development and ordinary CI builds. Inlining can
+leave stale method bodies during incremental compilation. Scala 3 builds are unchanged.
+
+Official snapshot and signed release candidate builds still enable the existing Scala 2 optimizer.
+For optimized local builds or binary reproducibility verification, start with a clean build and pass
+`-Dpekko.scala2.optimizer=true` to sbt:
+
+```sh
+# Build optimized jars locally without publishing.
+sbt -Dpekko.scala2.optimizer=true clean package
+# Verify Scala 2.13 jars from the RC tag. Substitute the version from the vote.
+sbt -Dpekko.scala2.optimizer=true \
+  'set ThisBuild / version := "<staged-version>"' '++2.13' clean reproducibleBuildsCheck
+```
+
+Use the staged release version from the vote, not the tag or its RC suffix. For manual release staging, use
+the same option with the clean `+publishSigned` build in the
+[Pekko release process][pekko-release-staging].
+The presence of `-Dpekko.no.inline` still disables the optimizer even when opt-in is set.
+
+[pekko-release-staging]: https://github.com/apache/pekko-site/wiki/Pekko-Release-Process
+
 ### Running integration tests
 
 The integration tests requires an Kubernetes API server running on `localhost:8080`. You can run a local Kubernetes cluster using [Minikube](https://kubernetes.io/docs/tasks/tools/install-minikube/).
