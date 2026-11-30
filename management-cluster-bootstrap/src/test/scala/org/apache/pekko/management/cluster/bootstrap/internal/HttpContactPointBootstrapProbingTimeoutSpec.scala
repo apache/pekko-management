@@ -53,6 +53,9 @@ class HttpContactPointBootstrapProbingTimeoutSpec
         pekko.actor.provider = cluster
         pekko.remote.artery.canonical.hostname = "127.0.0.1"
         pekko.remote.artery.canonical.port = 0
+        # A probe that timed out must not hold on to a connection: with a single connection per host, a retry
+        # that had to wait for the connection of the previous attempt would never reach the contact point.
+        pekko.http.host-connection-pool.max-connections = 1
         pekko.management.cluster.bootstrap.contact-point {
           probe-interval = 100 ms
           probing-request-timeout = 200 ms
@@ -96,14 +99,17 @@ class HttpContactPointBootstrapProbingTimeoutSpec
     }
   }
 
-  private def settings(probingFailureTimeout: String, probingRequestTimeout: String = "200 ms")
-      : ClusterBootstrapSettings =
+  private def settings(
+      probingFailureTimeout: String,
+      probingRequestTimeout: String = "200 ms",
+      probeInterval: String = "100 ms"): ClusterBootstrapSettings =
     new ClusterBootstrapSettings(
       ConfigFactory
         .parseString(s"""
           pekko.management.cluster.bootstrap.contact-point {
             probing-failure-timeout = $probingFailureTimeout
             probing-request-timeout = $probingRequestTimeout
+            probe-interval = $probeInterval
           }
           """)
         .withFallback(system.settings.config),
@@ -191,6 +197,29 @@ class HttpContactPointBootstrapProbingTimeoutSpec
         parent.expectTerminated(child, 10.seconds)
         contactPoint.requestCount.get should be <= 1
       } finally {
+        contactPoint.close().futureValue
+      }
+    }
+
+    "keep probing a healthy contact point when the probe interval is longer than the probing failure timeout" in {
+      val contactPoint = new ContactPoint(unansweredRequests = 0)
+      val parent = TestProbe()
+      // every probe is answered, and the next one is only due after the failure timeout has passed
+      val child =
+        parent.childActorOf(HttpContactPointBootstrap.props(
+          settings(probingFailureTimeout = "100 ms", probingRequestTimeout = "5 seconds", probeInterval = "300 ms"),
+          contactPoint.target,
+          contactPoint.baseUri))
+      try {
+        // three observations in a row, and no ProbingFailed in between
+        (1 to 3).foreach { _ =>
+          val observation =
+            parent.expectMsgType[BootstrapCoordinator.Protocol.ObtainedHttpSeedNodesObservation](10.seconds)
+          observation.contactPoint should ===(contactPoint.target)
+        }
+        contactPoint.requestCount.get should be >= 3
+      } finally {
+        system.stop(child)
         contactPoint.close().futureValue
       }
     }

@@ -33,7 +33,7 @@ See the [GitHub Milestone for 2.0.0-M2](https://github.com/apache/pekko-manageme
 
 ### Changes
 
-* Cluster Bootstrap: a probe request to a contact point now times out after the new `pekko.management.cluster.bootstrap.contact-point.probing-request-timeout` (1 second by default) and is retried until `probing-failure-timeout` has passed. Before, a request only timed out after `probing-failure-timeout` and was never retried. A request is never given longer than what is left of `probing-failure-timeout`, so a configuration with a `probing-failure-timeout` shorter than 1 second keeps its bound ([#209](https://github.com/apache/pekko-management/issues/209))
+* Cluster Bootstrap: a probe request to a contact point now times out after the new `pekko.management.cluster.bootstrap.contact-point.probing-request-timeout` (1 second by default) and is retried until `probing-failure-timeout` has passed. Before, a request only timed out after `probing-failure-timeout` and was never retried. A request is never given longer than what is left of `probing-failure-timeout`, so a configuration with a `probing-failure-timeout` shorter than 1 second keeps its bound. `probing-failure-timeout` is measured from the first probe that is sent after a successful one, so the wait for the next probe of a contact point that answers does not count towards it. Each probe now uses a connection of its own, which is closed when the probe completes or times out, instead of the host connection pool: `pekko.http.client` settings apply to the probes, `pekko.http.host-connection-pool` settings no longer do ([#209](https://github.com/apache/pekko-management/issues/209))
 
 ### Removals
 
