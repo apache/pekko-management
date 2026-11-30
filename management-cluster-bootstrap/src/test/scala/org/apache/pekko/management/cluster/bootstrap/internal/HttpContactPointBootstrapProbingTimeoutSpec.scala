@@ -31,20 +31,25 @@ import pekko.discovery.ServiceDiscovery.ResolvedTarget
 import pekko.event.Logging
 import pekko.http.scaladsl.Http
 import pekko.http.scaladsl.marshallers.sprayjson.SprayJsonSupport
+import pekko.http.scaladsl.model.ContentTypes
+import pekko.http.scaladsl.model.HttpEntity
 import pekko.http.scaladsl.model.Uri
 import pekko.http.scaladsl.server.Directives._
 import pekko.http.scaladsl.server.Route
 import pekko.management.cluster.bootstrap.ClusterBootstrapSettings
 import pekko.management.cluster.bootstrap.contactpoint.HttpBootstrapJsonProtocol
 import pekko.management.cluster.bootstrap.contactpoint.HttpBootstrapJsonProtocol.SeedNodes
+import pekko.stream.scaladsl.Source
 import pekko.testkit.TestKit
 import pekko.testkit.TestProbe
+import pekko.util.ByteString
 import com.typesafe.config.ConfigFactory
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.concurrent.ScalaFutures
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.time.{ Seconds, Span }
 import org.scalatest.wordspec.AnyWordSpecLike
+import spray.json._
 
 class HttpContactPointBootstrapProbingTimeoutSpec
     extends TestKit(ActorSystem(
@@ -74,9 +79,10 @@ class HttpContactPointBootstrapProbingTimeoutSpec
 
   /**
    * Stands in for the Pekko Management endpoint of another node. The first `unansweredRequests` probes
-   * are left without a response until the test is over, the ones after that are answered right away.
+   * are left without a response until the test is over, the ones after that are answered right away, with
+   * a response body that is only sent after `entityDelay`.
    */
-  private class ContactPoint(unansweredRequests: Int) {
+  private class ContactPoint(unansweredRequests: Int, entityDelay: FiniteDuration = Duration.Zero) {
     val requestCount = new AtomicInteger(0)
     private val testIsOver = Promise[SeedNodes]()
 
@@ -84,6 +90,9 @@ class HttpContactPointBootstrapProbingTimeoutSpec
       path("bootstrap" / "seed-nodes") {
         get {
           if (requestCount.incrementAndGet() <= unansweredRequests) complete(testIsOver.future)
+          else if (entityDelay > Duration.Zero)
+            complete(HttpEntity(ContentTypes.`application/json`,
+              Source.single(ByteString(seedNodes.toJson.compactPrint)).initialDelay(entityDelay)))
           else complete(seedNodes)
         }
       }
@@ -218,6 +227,27 @@ class HttpContactPointBootstrapProbingTimeoutSpec
           observation.contactPoint should ===(contactPoint.target)
         }
         contactPoint.requestCount.get should be >= 3
+      } finally {
+        system.stop(child)
+        contactPoint.close().futureValue
+      }
+    }
+
+    "give a slow response body the whole probing request timeout" in {
+      // the body takes longer than a second, which the request timeout allows for
+      val contactPoint = new ContactPoint(unansweredRequests = 0, entityDelay = 1500.millis)
+      val parent = TestProbe()
+      val child =
+        parent.childActorOf(HttpContactPointBootstrap.props(
+          settings(probingFailureTimeout = "20 seconds", probingRequestTimeout = "10 seconds"),
+          contactPoint.target,
+          contactPoint.baseUri))
+      try {
+        // the first message is the observation from the first probe, and not after a failed and retried one
+        val observation =
+          parent.expectMsgType[BootstrapCoordinator.Protocol.ObtainedHttpSeedNodesObservation](10.seconds)
+        observation.contactPoint should ===(contactPoint.target)
+        contactPoint.requestCount.get should ===(1)
       } finally {
         system.stop(child)
         contactPoint.close().futureValue

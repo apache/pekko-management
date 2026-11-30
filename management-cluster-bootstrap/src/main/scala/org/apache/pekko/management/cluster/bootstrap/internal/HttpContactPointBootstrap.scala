@@ -269,7 +269,7 @@ private[bootstrap] class HttpContactPointBootstrap(
     Source
       .single(probeRequest)
       .via(probeConnection())
-      .mapAsync(1)(handleResponse)
+      .mapAsync(1)(handleResponse(_, requestTimeout))
       .completionTimeout(requestTimeout)
       .runWith(Sink.head)
       .recoverWith {
@@ -279,8 +279,9 @@ private[bootstrap] class HttpContactPointBootstrap(
       .pipeTo(self)
   }
 
-  private def handleResponse(response: HttpResponse): Future[SeedNodes] = {
-    val strictEntity = response.entity.toStrict(1.second)
+  private def handleResponse(response: HttpResponse, requestTimeout: FiniteDuration): Future[SeedNodes] = {
+    // the request timeout covers the whole probe, so reading the entity gets no tighter bound of its own
+    val strictEntity = response.entity.toStrict(requestTimeout)
 
     if (response.status == StatusCodes.OK)
       strictEntity.flatMap(res => Unmarshal(res).to[SeedNodes])
