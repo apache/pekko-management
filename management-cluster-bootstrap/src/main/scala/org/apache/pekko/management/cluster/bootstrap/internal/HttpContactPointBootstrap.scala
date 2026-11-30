@@ -17,7 +17,7 @@ import java.time.LocalDateTime
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.TimeoutException
 import javax.net.ssl.SSLContext
-import scala.concurrent.{ Future, Promise }
+import scala.concurrent.Future
 import scala.concurrent.duration._
 
 import org.apache.pekko
@@ -34,18 +34,22 @@ import pekko.discovery.ServiceDiscovery.ResolvedTarget
 import pekko.http.scaladsl.ConnectionContext
 import pekko.http.scaladsl.Http
 import pekko.http.scaladsl.HttpsConnectionContext
+import pekko.http.scaladsl.model.HttpRequest
 import pekko.http.scaladsl.model.HttpResponse
 import pekko.http.scaladsl.model.StatusCodes
 import pekko.http.scaladsl.model.Uri
 import pekko.http.scaladsl.model.Uri.Host
 import pekko.http.scaladsl.model.headers.BasicHttpCredentials
-import pekko.http.scaladsl.settings.ConnectionPoolSettings
 import pekko.http.scaladsl.unmarshalling.Unmarshal
 import pekko.management.cluster.bootstrap.ClusterBootstrapSettings
 import pekko.management.cluster.bootstrap.contactpoint.HttpBootstrapJsonProtocol.SeedNodes
 import pekko.management.cluster.bootstrap.contactpoint.{ ClusterBootstrapRequests, HttpBootstrapJsonProtocol }
 import pekko.pattern.pipe
 import pekko.pki.kubernetes.PemManagersProvider
+import pekko.stream.CompletionTimeoutException
+import pekko.stream.scaladsl.Flow
+import pekko.stream.scaladsl.Sink
+import pekko.stream.scaladsl.Source
 
 @InternalApi
 private[bootstrap] object HttpContactPointBootstrap {
@@ -84,6 +88,15 @@ private[bootstrap] object HttpContactPointBootstrap {
     "pekko.management.cluster.bootstrap.contact-point.http-client.basic-auth is configured, but the contact " +
     "points are not probed over https, so the credentials would be sent in the clear. Serve Pekko Management " +
     "over HTTPS, or set basic-auth.allow-insecure-http = on if the connections are protected in another way."
+
+  /**
+   * How long a probe request that is about to be sent may take: `probingRequestTimeout`, but never longer than
+   * `timeLeft`, which is what is left of the probing failure timeout. `None` when there is no time left, in
+   * which case no request should be sent at all.
+   */
+  def probeRequestTimeout(probingRequestTimeout: FiniteDuration, timeLeft: FiniteDuration): Option[FiniteDuration] =
+    if (timeLeft <= Duration.Zero) None
+    else Some(probingRequestTimeout.min(timeLeft))
 
   def generateSSLContext(settings: ClusterBootstrapSettings): SSLContext = {
     val caPath = settings.contactPoint.httpClient.caPath.trim
@@ -158,7 +171,6 @@ private[bootstrap] class HttpContactPointBootstrap(
 
   private val http = Http()
 
-  private val connectionPoolWithoutRetries = ConnectionPoolSettings(context.system).withMaxRetries(0)
   import context.dispatcher
 
   private val probeInterval = settings.contactPoint.probeInterval
@@ -173,55 +185,39 @@ private[bootstrap] class HttpContactPointBootstrap(
   /**
    * If probing keeps failing until the deadline triggers, we notify the parent,
    * such that it rediscover again.
+   *
+   * The deadline is restarted when a probe is sent that does not follow a failed one, so it only ever measures
+   * how long probing has kept failing, and not the wait for the next probe of a contact point that answers.
    */
   private var probingKeepFailingDeadline: Deadline = settings.contactPoint.probingFailureTimeout.fromNow
 
   private def resetProbingKeepFailingWithinDeadline(): Unit =
     probingKeepFailingDeadline = settings.contactPoint.probingFailureTimeout.fromNow
 
+  /** Why the most recent probe failed, if it did. Reported to the parent when probing is given up. */
+  private var lastProbeFailure: Option[Throwable] = None
+
   override def preStart(): Unit =
     self ! ProbeTick
 
   override def receive = {
     case ProbeTick =>
-      log.debug("Probing [{}] for seed nodes...", probeRequest.uri)
-      val customSslContext = if (probeRequest.uri.scheme == "https") customClientSslContext else None
-      val response = customSslContext match {
-        case Some(connectionContext) =>
-          http.singleRequest(probeRequest, settings = connectionPoolWithoutRetries,
-            connectionContext = connectionContext)
-        case None =>
-          http.singleRequest(probeRequest, settings = connectionPoolWithoutRetries)
+      // The previous probe was answered (or this is the first one): the wait for this tick, which is longer
+      // than probingFailureTimeout when probe-interval is, must not count as time during which probing failed.
+      if (lastProbeFailure.isEmpty) resetProbingKeepFailingWithinDeadline()
+      probeRequestTimeout(settings.contactPoint.probingRequestTimeout, probingKeepFailingDeadline.timeLeft) match {
+        case Some(requestTimeout) => probe(requestTimeout)
+        case None                 =>
+          // The failure deadline passed while waiting for this tick, after a probe that failed. A request sent
+          // now could only complete after the deadline, so none is sent.
+          probingFailed(lastProbeFailure.getOrElse(new TimeoutException(s"Probing timeout of [$baseUri]")))
       }
-      // Use a Promise-based pattern instead of Future.firstCompletedOf so that when the
-      // timeout fires first, we properly discard the in-flight response entity to release
-      // the HTTP connection back to the pool.
-      val promise = Promise[SeedNodes]()
-      val timeoutCancellable = context.system.scheduler.scheduleOnce(settings.contactPoint.probingFailureTimeout) {
-        promise.tryFailure(new TimeoutException(s"Probing timeout of [$baseUri]"))
-      }
-      response.flatMap(handleResponse).onComplete {
-        case scala.util.Success(seedNodes) =>
-          timeoutCancellable.cancel()
-          promise.trySuccess(seedNodes)
-        case scala.util.Failure(ex) =>
-          timeoutCancellable.cancel()
-          promise.tryFailure(ex)
-      }(context.dispatcher)
-      // If timeout fires first, discard the in-flight response to release the connection
-      promise.future.failed.foreach { _ =>
-        response.foreach { resp =>
-          resp.discardEntityBytes()(pekko.stream.Materializer.matFromSystem(context.system))
-        }(context.dispatcher)
-      }(context.dispatcher)
-      promise.future.pipeTo(self)
 
     case Status.Failure(cause) =>
       log.warning("Probing [{}] failed due to: {}", probeRequest.uri, cause.getMessage)
+      lastProbeFailure = Some(cause)
       if (probingKeepFailingDeadline.isOverdue()) {
-        log.error("Overdue of probing-failure-timeout, stop probing, signaling that it's failed")
-        context.parent ! BootstrapCoordinator.Protocol.ProbingFailed(contactPoint, cause)
-        context.stop(self)
+        probingFailed(cause)
       } else {
         // keep probing, hoping the request will eventually succeed
         scheduleNextContactPointProbing()
@@ -229,14 +225,63 @@ private[bootstrap] class HttpContactPointBootstrap(
 
     case response: SeedNodes =>
       notifyParentAboutSeedNodes(response)
+      lastProbeFailure = None
       resetProbingKeepFailingWithinDeadline()
       // we keep probing and looking if maybe a cluster does form after all
       // (technically could be long polling or web-sockets, but that would need reconnect logic, so this is simpler)
       scheduleNextContactPointProbing()
   }
 
-  private def handleResponse(response: HttpResponse): Future[SeedNodes] = {
-    val strictEntity = response.entity.toStrict(1.second)
+  private def probingFailed(cause: Throwable): Unit = {
+    log.error("Overdue of probing-failure-timeout, stop probing, signaling that it's failed")
+    context.parent ! BootstrapCoordinator.Protocol.ProbingFailed(contactPoint, cause)
+    context.stop(self)
+  }
+
+  /**
+   * A connection for a single probe request. Probes do not go through the host connection pool, because the
+   * pool gives no way to abandon a request: one that timed out would keep its pool connection until the
+   * contact point answers or the connection idles out, and the retries would queue up behind it.
+   */
+  private def probeConnection(): Flow[HttpRequest, HttpResponse, Any] = {
+    val host = baseUri.authority.host.address()
+    val port = baseUri.effectivePort
+    if (baseUri.scheme == "https")
+      http.outgoingConnectionHttps(host, port,
+        connectionContext = customClientSslContext.getOrElse(http.defaultClientHttpsContext))
+    else
+      http.outgoingConnection(host, port)
+  }
+
+  /**
+   * Sends one probe request, which fails when it has not completed within `requestTimeout`.
+   *
+   * The request timeout is normally shorter than probingFailureTimeout: the failure deadline started before
+   * this request was sent, so a request that only fails at probingFailureTimeout would never be retried.
+   * It is also never longer than what is left of probingFailureTimeout, so that a request cannot outlast
+   * the failure deadline.
+   */
+  private def probe(requestTimeout: FiniteDuration): Unit = {
+    log.debug("Probing [{}] for seed nodes...", probeRequest.uri)
+    // The response is read inside the stream, so that the timeout covers the entity as well. When the stream
+    // ends, in whichever way, its connection is closed: a probe that timed out leaves nothing behind that the
+    // next probe would have to wait for.
+    Source
+      .single(probeRequest)
+      .via(probeConnection())
+      .mapAsync(1)(handleResponse(_, requestTimeout))
+      .completionTimeout(requestTimeout)
+      .runWith(Sink.head)
+      .recoverWith {
+        case _: CompletionTimeoutException =>
+          Future.failed(new TimeoutException(s"Probing timeout of [$baseUri]"))
+      }
+      .pipeTo(self)
+  }
+
+  private def handleResponse(response: HttpResponse, requestTimeout: FiniteDuration): Future[SeedNodes] = {
+    // the request timeout covers the whole probe, so reading the entity gets no tighter bound of its own
+    val strictEntity = response.entity.toStrict(requestTimeout)
 
     if (response.status == StatusCodes.OK)
       strictEntity.flatMap(res => Unmarshal(res).to[SeedNodes])
