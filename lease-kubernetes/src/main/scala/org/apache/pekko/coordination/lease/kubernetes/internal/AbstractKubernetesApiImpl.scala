@@ -26,10 +26,10 @@ import pekko.http.scaladsl.unmarshalling.Unmarshal
 import pekko.http.scaladsl.{ ConnectionContext, Http, HttpExt, HttpsConnectionContext }
 import pekko.pattern.RetrySupport
 import pekko.pki.kubernetes.PemManagersProvider
-import pekko.stream.scaladsl.{ FileIO, Keep, Sink }
+import pekko.stream.scaladsl.StreamConverters
 import pekko.util.ByteString
 
-import java.nio.file.{ Files, Paths }
+import java.nio.file.{ Files, NoSuchFileException, Paths }
 import javax.net.ssl.SSLContext
 import scala.concurrent.{ ExecutionContext, Future, Promise }
 import scala.util.control.NonFatal
@@ -208,20 +208,19 @@ import scala.util.matching.Regex
 
   protected def readConfigVarFromFilesystem(path: String, name: String): Future[Option[String]] = {
     val file = Paths.get(path)
-    if (Files.exists(file)) {
-      try {
-        FileIO.fromPath(file)
-          .toMat(Sink.fold(ByteString.empty)(_ ++ _))(Keep.right)
-          .run()
-          .map(bs => Some(bs.utf8String))(ExecutionContext.parasitic)
-      } catch {
-        case NonFatal(e) =>
-          log.error(e, "Error reading {} from {}", name, path)
-          Future.successful(None)
-      }
-    } else {
-      log.warning("Unable to read {} from {} because it doesn't exist.", name, path)
-      Future.successful(None)
+    // Open the projected file once on the stream I/O dispatcher: it may be replaced during token rotation.
+    try {
+      StreamConverters.fromInputStream(() => Files.newInputStream(file))
+        .runFold(ByteString.empty)(_ ++ _)
+        .map(bytes => Option(bytes.utf8String))(ExecutionContext.parasitic)
+        .recover { case _: NoSuchFileException =>
+          log.warning("Unable to read {} from {} because it doesn't exist.", name, path)
+          None
+        }(ExecutionContext.parasitic)
+    } catch {
+      case NonFatal(e) =>
+        log.error(e, "Error reading {} from {}", name, path)
+        Future.successful(None)
     }
   }
 
