@@ -42,7 +42,7 @@ Pekko Management 2.0.0 is not binary compatible with Pekko Management 1.x. Read 
 
 ### Additions
 
-* rolling-update-kubernetes: the `PodDeletionCost` extension sets the `controller.kubernetes.io/pod-deletion-cost` annotation so that Kubernetes removes the oldest cluster members last, either directly on the pod or through a `PodCost` custom resource ([PR732](https://github.com/apache/pekko-management/pull/732), [PR774](https://github.com/apache/pekko-management/pull/774))
+* rolling-update-kubernetes: the `PodDeletionCost` extension sets the `controller.kubernetes.io/pod-deletion-cost` annotation to prefer retaining older cluster members within the same ReplicaSet during scale-down, either directly on the pod or through a `PodCost` custom resource ([PR732](https://github.com/apache/pekko-management/pull/732), [PR774](https://github.com/apache/pekko-management/pull/774))
 * rolling-update-kubernetes: the `AppVersionRevision` extension uses the Kubernetes deployment revision as the Pekko Cluster app version ([PR784](https://github.com/apache/pekko-management/pull/784))
 * Pekko Management: the HTTP server is terminated gracefully when it is stopped, waiting up to the new `pekko.management.http.graceful-termination-timeout` (5 seconds by default) for requests that are in progress ([PR909](https://github.com/apache/pekko-management/pull/909))
 * Kubernetes Lease: failed heartbeats and failed releases are retried, configured with the new `heartbeat-max-retries` and `release-max-retries` settings ([PR911](https://github.com/apache/pekko-management/pull/911))

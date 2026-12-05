@@ -41,11 +41,11 @@ to start a rolling redeploy starting at the newest node. Then `ClusterSingleton`
 
 ## Kubernetes Rolling Updates
 
-Starting from Kubernetes v1.22, ReplicaSets are not scaled down with the youngest node first (see details [here](https://github.com/kubernetes/enhancements/tree/master/keps/sig-apps/2185-random-pod-select-on-replicaset-downscale)). That is because after some time all nodes that were brought up in the same time bucket are treated as equally old and the node to scale down first is chosen randomly.
+Kubernetes may not remove the youngest pod first when scaling down a ReplicaSet. For example, pods created around the same time can be grouped into the same age bucket.
 
-As mentioned previously, the oldest node in a Pekko cluster has a special role as it hosts singletons. If the oldest node in a cluster changes frequently, singletons need to be moved around as well which can have undesired consequences.
+The Pod Deletion Cost extension assigns higher costs to older Pekko members. Kubernetes uses the `controller.kubernetes.io/pod-deletion-cost` pod annotation as a [best-effort preference](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#pod-deletion-cost) to remove lower-cost pods in the same ReplicaSet first. This can reduce unnecessary singleton moves, but it does not guarantee pod deletion order.
 
-This module provides the Pod Deletion Cost extension which automatically annotates older pods so that they are selected last when removing nodes, providing for better overall stability for the cluster operations.
+A [Deployment rolling update](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment) scales down old ReplicaSets and scales up a new one. A higher deletion cost cannot preserve a pod in a ReplicaSet that is being scaled to zero.
 
 ### Project Info
 
