@@ -358,8 +358,7 @@ PUTs must contain resourceVersions. Response:
       }
       .recover {
         case NonFatal(ex) =>
-          throw new ReadRevisionException(s"Error. Not able to read revision from Kubernetes: ${ex.getMessage}")
-            .initCause(ex)
+          throw new ReadRevisionException(s"Error. Not able to read revision from Kubernetes: ${ex.getMessage}", ex)
       }
   }
 
@@ -376,7 +375,7 @@ PUTs must contain resourceVersions. Response:
     val accessHint = response.status match {
       case StatusCodes.Unauthorized | StatusCodes.Forbidden =>
         " Check the Kubernetes API credentials and app version RBAC settings: " +
-        "https://pekko.apache.org/docs/pekko-management/2.0/rolling-updates.html#app-version-from-deployment."
+        "https://pekko.apache.org/docs/pekko-management/current/rolling-updates.html#app-version-from-deployment."
       case _ => ""
     }
     // makeRequest returns a response whose entity is already strict.

@@ -58,7 +58,10 @@ private[pekko] final case class PodCost(podName: String, cost: Int, address: Str
 /**
  * INTERNAL API
  */
-@InternalApi private[pekko] sealed class ReadRevisionException(message: String) extends RuntimeException(message)
+@InternalApi private[pekko] sealed class ReadRevisionException(message: String, cause: Throwable)
+    extends RuntimeException(message, cause) {
+  def this(message: String) = this(message, null)
+}
 
 /**
  * INTERNAL API
