@@ -72,5 +72,26 @@ class AppVersionRevisionSpec
         TestKit.shutdownActorSystem(revisionSystem)
       }
     }
+
+    "fail the already registered revision when creating the Kubernetes API throws synchronously" in {
+      val config = ConfigFactory.parseString("""
+          pekko.rollingupdate.kubernetes.pod-name = test-pod
+          pekko.cluster.jmx.multi-mbeans-in-same-jvm = on
+        """).withFallback(AppVersionRevisionSpec.config)
+      val revisionSystem = ActorSystem("AppVersionRevisionSynchronousSetupSpec", config)
+      try {
+        val extension = AppVersionRevision(revisionSystem)
+        val revision = extension.getRevision()
+        val setupFailure = new IllegalStateException("setup failed before returning a future")
+        val thrown = intercept[IllegalStateException] {
+          extension.startWith(throw setupFailure)
+        }
+        assert(thrown eq setupFailure)
+        extension.startWith(fail("initialization was attempted twice"))
+        revision.value shouldBe Some(scala.util.Failure(setupFailure))
+      } finally {
+        TestKit.shutdownActorSystem(revisionSystem)
+      }
+    }
   }
 }
