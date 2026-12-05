@@ -198,7 +198,7 @@ final private[pekko] class HealthChecksImpl(system: ExtendedActorSystem, setting
   def alive(): Future[Boolean] = aliveResult().map(_.isRight)
 
   private def runCheck(check: HealthCheck): Future[Boolean] = {
-    Future.fromTry(Try(check())).flatMap(identity)
+    Future.fromTry(Try(check())).flatten
   }
 
   private def check(checks: Seq[HealthCheck]): Future[Either[String, Unit]] = {
