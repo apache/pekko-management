@@ -54,6 +54,10 @@ class Throws(system: ActorSystem) extends (() => Future[Boolean]) {
   }
 }
 
+class NullFutureCheck extends (() => Future[Boolean]) {
+  override def apply(): Future[Boolean] = null
+}
+
 class NoArgsCtr() extends (() => Future[Boolean]) {
   override def apply(): Future[Boolean] = {
     Future.successful(true)
@@ -221,6 +225,14 @@ class HealthChecksSpec
       hc.startup().failed.futureValue.getMessage shouldEqual "Check [org.apache.pekko.management.Naughty] failed: bad"
       hc.ready().failed.futureValue.getMessage shouldEqual "Check [org.apache.pekko.management.Naughty] failed: bad"
       hc.alive().failed.futureValue.getMessage shouldEqual "Check [org.apache.pekko.management.Naughty] failed: bad"
+    }
+    "report a null future as a failed check rather than throwing from the probe" in {
+      val name = classOf[NullFutureCheck].getName
+      val checks = HealthChecks(eas, settings(Nil, Seq(NamedHealthCheck("null", name)), Nil))
+      val failure = checks.readyResult().failed.futureValue
+      failure shouldBe a[CheckFailedException]
+      failure.getCause shouldBe a[NullPointerException]
+      failure.getMessage should startWith(s"Check [$name] failed:")
     }
     "return failure if checks timeout" in {
       val checks = Seq(
