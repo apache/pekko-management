@@ -336,38 +336,30 @@ PUTs must contain resourceVersions. Response:
    * - revision=$(curl -s http://localhost:8080/apis/apps/v1/namespaces/pekko-rolling-update-demo-ns/replicasets/"$replic_set_name" | jq '.metadata.annotations["deployment.kubernetes.io/revision"]'| tr -d '"')
    */
   override def readRevision(): Future[String] = {
-    val maxTries = 5
-    def loop(tries: Int = 0): Future[Option[String]] = {
-
+    val maxRetries = 5
+    def loop(retries: Int): Future[String] = {
       val podOwnerRef = getPod().map(_.metadata.ownerReferences.filter(_.kind == "ReplicaSet").headOption)
-
       val replicaSet = podOwnerRef.flatMap {
-        case Some(podOwnerRef) => getReplicaSet(podOwnerRef.name)
-        case None              => Future.failed(new ReadRevisionException("No replica name found"))
+        case Some(owner) => getReplicaSet(owner.name)
+        case None        => Future.failed(new ReadRevisionException("No replica name found"))
       }
 
-      val revision = replicaSet.map(_.metadata.annotations.`deployment.kubernetes.io/revision`)
-      revision.map(Some(_)).recoverWith {
-        case ex =>
-          if (tries >= maxTries) {
-            Future(None)
-          } else {
-            log.warning(s"Failed to get revision ${ex.getMessage}. Try again ($tries)")
-            loop(tries + 1)
-          }
+      replicaSet.map(_.metadata.annotations.`deployment.kubernetes.io/revision`).recoverWith {
+        case NonFatal(ex) if retries < maxRetries =>
+          log.warning(s"Failed to get revision ${ex.getMessage}. Try again ($retries)")
+          loop(retries + 1)
       }
     }
 
-    loop()
-      .map {
-        case Some(revision) =>
-          log.info(s"Reading revision from Kubernetes: pekko.cluster.app-version was set to $revision")
-          revision
-        case None => throw new ReadRevisionException(s"Not able to read revision from Kubernetes.")
+    loop(0)
+      .map { revision =>
+        log.info(s"Reading revision from Kubernetes: pekko.cluster.app-version was set to $revision")
+        revision
       }
       .recover {
-        case ex =>
+        case NonFatal(ex) =>
           throw new ReadRevisionException(s"Error. Not able to read revision from Kubernetes: ${ex.getMessage}")
+            .initCause(ex)
       }
   }
 
@@ -377,55 +369,51 @@ PUTs must contain resourceVersions. Response:
   private def pathForReplicaSet(replicaSetName: String): Uri.Path =
     Uri.Path.Empty / "apis" / "apps" / "v1" / "namespaces" / namespace / "replicasets" / replicaSetName
 
+  private def failedRevisionRequest(
+      resource: String,
+      response: HttpResponse,
+      failure: String => RuntimeException): Future[Nothing] = {
+    val accessHint = response.status match {
+      case StatusCodes.Unauthorized | StatusCodes.Forbidden =>
+        " Check the Kubernetes API credentials and app version RBAC settings: " +
+        "https://pekko.apache.org/docs/pekko-management/2.0/rolling-updates.html#app-version-from-deployment."
+      case _ => ""
+    }
+    // makeRequest returns a response whose entity is already strict.
+    Unmarshal(response.entity).to[String].map { body =>
+      throw failure(s"Kubernetes API returned ${response.status} when reading $resource.$accessHint Body: $body")
+    }
+  }
+
   private def getReplicaSet(name: String): Future[ReplicaSet] = {
     val ent = HttpEntity.Empty.withContentType(ContentTypes.`application/json`)
     val request = requestForPath(pathForReplicaSet(name), entity = ent)
-    val httpResponse = makeRequest(request, s"Timeout getting replica set '$name'")
-    for {
-      response <- httpResponse
-      responseEntity <- response.entity.toStrict(settings.bodyReadTimeout)
-      replicaSet <- response.status match {
+    makeRequest(request, s"Timeout getting replica set '$name'").flatMap { response =>
+      response.status match {
         case StatusCodes.OK =>
-          Unmarshal(responseEntity).to[ReplicaSet].recover {
+          Unmarshal(response.entity).to[ReplicaSet].recover {
             case ex =>
               throw new ReplicaSetException(s"Error while parsing ReplicaSet: ${ex.getMessage}")
           }
-        case StatusCodes.Unauthorized =>
-          handleUnauthorized(response)
-        case unexpected =>
-          Unmarshal(responseEntity)
-            .to[String]
-            .map(body =>
-              throw new ReplicaSetException(
-                s"Unexpected response from API server when retrieving ReplicaSet: $unexpected. Body: $body"))
+        case _ =>
+          failedRevisionRequest("ReplicaSet", response, message => new ReplicaSetException(message))
       }
-    } yield {
-      replicaSet
     }
   }
 
   private def getPod(): Future[Pod] = {
     val ent = HttpEntity.Empty.withContentType(ContentTypes.`application/json`)
     val request = requestForPath(pathForGetPod, entity = ent)
-    val httpResponse = makeRequest(request, "Timeout getting pod")
-    for {
-      response <- httpResponse
-      responseEntity <- response.entity.toStrict(settings.bodyReadTimeout)
-      pod <- response.status match {
+    makeRequest(request, "Timeout getting pod").flatMap { response =>
+      response.status match {
         case StatusCodes.OK =>
-          Unmarshal(responseEntity).to[Pod].recover {
+          Unmarshal(response.entity).to[Pod].recover {
             case ex => throw new GetPodException(s"Error while parsing Pod: ${ex.getMessage}")
           }
-        case StatusCodes.Unauthorized =>
-          handleUnauthorized(response)
-        case unexpected =>
-          Unmarshal(response.entity)
-            .to[String]
-            .map(body =>
-              throw new GetPodException(
-                s"Unexpected response from API server when retrieving Pod. StatusCode: $unexpected. Body: $body"))
+        case _ =>
+          failedRevisionRequest("Pod", response, message => new GetPodException(message))
       }
-    } yield pod
+    }
   }
 
 }
