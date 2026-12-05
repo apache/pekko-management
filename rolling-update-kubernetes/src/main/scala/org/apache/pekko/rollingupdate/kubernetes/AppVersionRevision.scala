@@ -56,7 +56,13 @@ final class AppVersionRevision(implicit system: ExtendedActorSystem) extends Ext
         versionPromise.failure(new MissingPodNameException(msg))
       } else {
         Cluster(system).setAppVersionLater(getRevision())
-        versionPromise.completeWith(api.flatMap(_.readRevision()).map(Version(_)))
+        try {
+          versionPromise.completeWith(api.flatMap(_.readRevision()).map(Version(_)))
+        } catch {
+          case NonFatal(ex) =>
+            versionPromise.tryFailure(ex)
+            throw ex
+        }
       }
     } else {
       log.warning("AppVersionRevision extension already initiated, yet start() method was called again. Ignoring.")
