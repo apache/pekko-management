@@ -114,7 +114,7 @@ Handle the failure, for example by logging it and terminating the actor system.
 
 Ensure that `seed-nodes` is not present in configuration and that either autoloading through config or `start()` is called on every node.
 
-The following configuration is required, more details for each and additional configuration can be found in [reference.conf](https://github.com/apache/pekko-management/blob/main/cluster-bootstrap/src/main/resources/reference.conf):
+The following configuration is required, more details for each and additional configuration can be found in [reference.conf](https://github.com/apache/pekko-management/blob/main/management-cluster-bootstrap/src/main/resources/reference.conf):
 
 * `pekko.management.cluster.bootstrap.contact-point-discovery.service-name`: a unique name in the deployment environment for this cluster
   instance which is used to lookup peers in service discovery. If unset, it will be derived from the `ActorSystem` name.
@@ -216,9 +216,10 @@ updates it is best to wait for a node (or group of nodes) to finish joining the 
 
 #### Cluster Singletons
 
-`ClusterSingleton`s run on the oldest node in the cluster. To avoid singletons moving during every node deployment it is advised
-to start a rolling redeploy starting at the newest node. Then `ClusterSingleton`s only move once. This is the default behaviour 
-for Kubernetes deployments. Cluster Sharding uses a singleton internally so this is important even if not using singletons directly.
+A cluster singleton normally runs on the oldest eligible member. Replacing newer members first can reduce singleton
+moves during a rollout. This also matters for Cluster Sharding, which uses a singleton internally.
+Kubernetes does not guarantee that the youngest pod is removed first. See
+@ref:[Kubernetes Rolling Updates](../rolling-updates.md#kubernetes-rolling-updates) for how Pod Deletion Cost can influence scale-down.
 
 
 ### Split brains and ungraceful shutdown
