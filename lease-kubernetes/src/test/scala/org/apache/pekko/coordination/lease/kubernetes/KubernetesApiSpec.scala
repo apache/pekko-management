@@ -13,8 +13,8 @@
 
 package org.apache.pekko.coordination.lease.kubernetes
 
-import java.io.File
-import java.nio.file.Files
+import java.io.{ File, IOException }
+import java.nio.file.{ Files, Path }
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import scala.concurrent.{ Future, Promise }
@@ -24,7 +24,7 @@ import pekko.Done
 import pekko.actor.ActorSystem
 import pekko.coordination.lease.kubernetes.internal.{ KubernetesApiImpl, NativeKubernetesApiImpl }
 import pekko.coordination.lease.LeaseException
-import pekko.dispatch.Dispatchers.{ DefaultBlockingDispatcherId, DefaultDispatcherId }
+import pekko.dispatch.Dispatchers.DefaultBlockingDispatcherId
 import pekko.http.scaladsl.model.{ HttpRequest, HttpResponse, StatusCodes }
 import pekko.testkit.TestKit
 import com.github.tomakehurst.wiremock.WireMockServer
@@ -104,6 +104,17 @@ class KubernetesApiSpec
   val leaseName = "lease-1"
   val client1 = "client-1"
   val client2 = "client-2"
+
+  private def fileSettings(path: Path, namespace: Option[String] = None): KubernetesSettings =
+    new KubernetesSettings(
+      "",
+      path.toString,
+      "localhost",
+      wireMockServer.port(),
+      namespace,
+      path.toString,
+      apiServerRequestTimeout = robustRequestTimeout,
+      secure = false)
 
   override protected def afterAll(): Unit = {
     TestKit.shutdownActorSystem(system)
@@ -309,62 +320,67 @@ class KubernetesApiSpec
       s"Timed out removing lease [$lease]. It is not known if the remove happened. Is the API server up?"
     }
 
-    "check missing token files on the blocking dispatcher" in {
+    "use the missing-file fallbacks if the configured file disappears before it is opened" in {
+      val ioDispatcher = "lease-test-file-io"
       val fileSystem = ActorSystem(
         "LeaseFileIO",
         ConfigFactory.parseString(s"""
-          $DefaultDispatcherId {
-            executor = "thread-pool-executor"
-            thread-pool-executor.fixed-pool-size = 1
-            thread-pool-executor.virtualize = off
-          }
           $DefaultBlockingDispatcherId {
             executor = "thread-pool-executor"
             thread-pool-executor.fixed-pool-size = 1
             thread-pool-executor.virtualize = off
           }
-          """))
+          $ioDispatcher = $${$DefaultBlockingDispatcherId}
+          pekko.stream.materializer.blocking-io-dispatcher = "$ioDispatcher"
+          """).resolve())
       val release = new CountDownLatch(1)
       try {
         val started = Promise[Unit]()
-        fileSystem.dispatchers.lookup(DefaultBlockingDispatcherId).execute(() => {
+        fileSystem.dispatchers.lookup(ioDispatcher).execute(() => {
           started.success(())
           release.await()
         })
         started.future.futureValue
 
-        val dir = Files.createTempDirectory("lease-missing-token")
+        val file = Files.createTempFile("lease-config", ".txt")
         try {
-          val missingToken = dir.resolve("token")
-          val tokenSettings = new KubernetesSettings(
-            "",
-            missingToken.toString,
-            "localhost",
-            wireMockServer.port(),
-            namespace = Some("lease"),
-            "",
-            apiServerRequestTimeout = robustRequestTimeout,
-            secure = false)
-          val legacyToken = new KubernetesApiImpl(fileSystem, tokenSettings).apiToken()
-          val nativeToken = new NativeKubernetesApiImpl(fileSystem, tokenSettings).apiToken()
+          val config = fileSettings(file)
+          val legacy = new KubernetesApiImpl(fileSystem, config)
+          val native = new NativeKubernetesApiImpl(fileSystem, config)
+          val legacyToken = legacy.apiToken()
+          val nativeToken = native.apiToken()
+          val legacyPath = legacy.pathForLease("test")
+          val nativePath = native.pathForLease("test")
 
-          // A probe mistakenly submitted to this single-worker dispatcher would finish before the barrier.
-          val defaultBarrier = Promise[Unit]()
-          fileSystem.dispatcher.execute(() => {
-            val _ = defaultBarrier.success(())
+          // Any separately scheduled existence probe sees the file before it is removed.
+          val probesDone = Promise[Unit]()
+          fileSystem.dispatchers.lookup(DefaultBlockingDispatcherId).execute(() => {
+            val _ = probesDone.success(())
           })
-          defaultBarrier.future.futureValue
-
+          probesDone.future.futureValue
           legacyToken.isCompleted shouldBe false
           nativeToken.isCompleted shouldBe false
+
+          Files.delete(file)
           release.countDown()
           legacyToken.futureValue shouldBe ""
           nativeToken.futureValue shouldBe ""
-        } finally Files.delete(dir)
+          legacyPath.futureValue.toString shouldBe "/apis/pekko.apache.org/v1/namespaces/default/leases/test"
+          nativePath.futureValue.toString shouldBe "/apis/coordination.k8s.io/v1/namespaces/default/leases/test"
+        } finally Files.deleteIfExists(file)
       } finally {
         release.countDown()
         TestKit.shutdownActorSystem(fileSystem)
       }
+    }
+
+    "not treat a directory at the token path as a missing token" in {
+      val directory = Files.createTempDirectory("lease-token-directory")
+      try {
+        val config = fileSettings(directory, namespace = Some("lease"))
+        new KubernetesApiImpl(system, config).apiToken().failed.futureValue shouldBe an[IOException]
+        new NativeKubernetesApiImpl(system, config).apiToken().failed.futureValue shouldBe an[IOException]
+      } finally Files.delete(directory)
     }
 
     "not cache token so it can be rotated" in {

@@ -84,6 +84,8 @@ pekko.coordination.lease.kubernetes {
 Each pod needs permission to read/create and update lease resources. They only need access
 for the namespace they are in.
 
+The lease rereads the service account token when preparing an authenticated request so token rotation does not require a restart.
+
 An example RBAC that can be used:
 
 ```yaml
@@ -168,9 +170,6 @@ pekko {
 ```
 
 #### Full configuration options
-
-Namespace and API token file existence checks run on the actor system's blocking I/O dispatcher. Pekko Streams handles the
-file reads on its I/O dispatcher. The token is not cached between lease operations.
 
 @@snip [reference.conf](/lease-kubernetes/src/main/resources/reference.conf)
 
