@@ -100,12 +100,7 @@ and update the image referenced in the spec accordingly.
 
 ## Rolling Updates and Scaling Down
 
-Older versions of Kubernetes used to scale down the youngest nodes first and Pekko Singletons are usually deployed
-on the oldest node (prior to Kubernetes 1.22).
-This meant less disruption as the Singletons would only be moved once during a Rolling Update.
-The Eclipse Ditto team have provided some documentation on how to adjust the Pod Deletion Cost to try to make the oldest node the
-last one to be scaled down.
-We hope to adjust Pekko Management to do this automatically in a future release.
-
-The GitHub Issue is [#414](https://github.com/apache/pekko-management/issues/414) and this [comment](https://github.com/apache/pekko-management/issues/414#issuecomment-3112361378) contains the workaround.
+If your application uses cluster singletons or Cluster Sharding, keeping older members running during scale-down
+can reduce the number of singleton moves. See @ref:[Kubernetes Rolling Updates](../rolling-updates.md#kubernetes-rolling-updates)
+for how to enable the Pod Deletion Cost extension and when Kubernetes takes its preferences into account.
 
