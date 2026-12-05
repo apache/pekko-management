@@ -45,7 +45,7 @@ Kubernetes may not remove the youngest pod first when scaling down a ReplicaSet.
 
 The Pod Deletion Cost extension assigns higher costs to older Pekko members. Kubernetes uses the `controller.kubernetes.io/pod-deletion-cost` pod annotation as a [best-effort preference](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#pod-deletion-cost) to remove lower-cost pods in the same ReplicaSet first. This can reduce unnecessary singleton moves, but it does not guarantee pod deletion order.
 
-A [Deployment rolling update](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment) scales down old ReplicaSets and scales up a new one. A higher deletion cost cannot preserve a pod in a ReplicaSet that is being scaled to zero.
+A [Deployment rolling update](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment) scales down old ReplicaSets and scales up a new one. As Kubernetes scales down an old ReplicaSet, higher deletion costs can favor keeping older Pekko members until later in that ReplicaSet's scale-down. This preference cannot keep a pod in a ReplicaSet that is scaled to zero.
 
 ### Project Info
 
