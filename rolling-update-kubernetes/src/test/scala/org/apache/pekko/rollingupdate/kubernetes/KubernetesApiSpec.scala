@@ -199,6 +199,50 @@ class KubernetesApiSpec
         }
     }
 
+    Seq(401 -> "Unauthorized", 403 -> "Forbidden").foreach { case (code, reason) =>
+      val apiMessage = "app version revision read not permitted"
+      def deniedResponse() =
+        aResponse()
+          .withStatus(code)
+          .withHeader("Content-Type", "application/json")
+          .withBody(
+            s"""{"kind":"Status","apiVersion":"v1","status":"Failure","message":"$apiMessage","reason":"$reason","code":$code}""")
+          .withChunkedDribbleDelay(2, 30)
+
+      s"preserve a $code response from the Pod endpoint after retrying" in {
+        stubFor(getPod(podName1).willReturn(deniedResponse()))
+
+        val failure = kubernetesApi.readRevision().failed.futureValue
+        failure shouldBe a[ReadRevisionException]
+        failure.getMessage should include(s"$code $reason")
+        val cause = failure.getCause
+        assert(cause != null, "revision failure did not preserve the Kubernetes API error")
+        cause shouldBe a[GetPodException]
+        cause.getMessage should include(s"$code $reason")
+        cause.getMessage should include(apiMessage)
+        cause.getMessage should include("app version RBAC settings")
+        WireMock.verify(6, WireMock.getRequestedFor(podPath(podName1)))
+        WireMock.verify(0, WireMock.getRequestedFor(replicaPath("parent-replicaset-id")))
+      }
+
+      s"preserve a $code response from the ReplicaSet endpoint after retrying" in {
+        stubPodResponse()
+        stubFor(getReplicaSet("parent-replicaset-id").willReturn(deniedResponse()))
+
+        val failure = kubernetesApi.readRevision().failed.futureValue
+        failure shouldBe a[ReadRevisionException]
+        failure.getMessage should include(s"$code $reason")
+        val cause = failure.getCause
+        assert(cause != null, "revision failure did not preserve the Kubernetes API error")
+        cause shouldBe a[ReplicaSetException]
+        cause.getMessage should include(s"$code $reason")
+        cause.getMessage should include(apiMessage)
+        cause.getMessage should include("app version RBAC settings")
+        WireMock.verify(6, WireMock.getRequestedFor(podPath(podName1)))
+        WireMock.verify(6, WireMock.getRequestedFor(replicaPath("parent-replicaset-id")))
+      }
+    }
+
     "log if pod json can not be parsed" in {
       stubPodResponse(json = """{ "invalid": "json" }""")
       EventFilter
