@@ -9,6 +9,9 @@ on:
       - 1.*
     tags-ignore: [ v.* ]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Build and Test

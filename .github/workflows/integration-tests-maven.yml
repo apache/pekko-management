@@ -17,6 +17,9 @@ on:
     tags-ignore: [ v.* ]
     # Different from its siblings, we don't configure this workflow to run as a cron job.
 
+permissions:
+  contents: read
+
 jobs:
   integration-test:
     name: Integration Tests for Kubernetes API with Maven
