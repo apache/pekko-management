@@ -19,6 +19,7 @@ import pekko.actor.{ ActorSystem, Scheduler }
 import pekko.annotation.InternalApi
 import pekko.coordination.lease.kubernetes.{ KubernetesApi, KubernetesSettings, LeaseResource }
 import pekko.coordination.lease.{ LeaseException, LeaseTimeoutException }
+import pekko.dispatch.Dispatchers.DefaultBlockingDispatcherId
 import pekko.event.{ LogSource, Logging, LoggingAdapter }
 import pekko.http.scaladsl.model._
 import pekko.http.scaladsl.model.headers.{ Authorization, OAuth2BearerToken }
@@ -56,6 +57,7 @@ import scala.util.matching.Regex
   private implicit val classLogSource: LogSource[Class[?]] = LogSource.fromClass
   protected val log: LoggingAdapter = Logging(system, getClass: Class[?])
   private val http: HttpExt = Http()(system)
+  private lazy val blockingDispatcher = system.dispatchers.lookup(DefaultBlockingDispatcherId)
 
   private lazy val sslContext: SSLContext =
     PemManagersProvider.createSslContext(settings.apiCaPath)
@@ -208,21 +210,24 @@ import scala.util.matching.Regex
 
   protected def readConfigVarFromFilesystem(path: String, name: String): Future[Option[String]] = {
     val file = Paths.get(path)
-    if (Files.exists(file)) {
-      try {
-        FileIO.fromPath(file)
-          .toMat(Sink.fold(ByteString.empty)(_ ++ _))(Keep.right)
-          .run()
-          .map(bs => Some(bs.utf8String))(ExecutionContext.parasitic)
-      } catch {
-        case NonFatal(e) =>
-          log.error(e, "Error reading {} from {}", name, path)
-          Future.successful(None)
+    // Even the metadata lookup can block. Preserve FileIO's dispatcher for the actual read.
+    Future(Files.exists(file))(blockingDispatcher).flatMap { exists =>
+      if (exists) {
+        try {
+          FileIO.fromPath(file)
+            .toMat(Sink.fold(ByteString.empty)(_ ++ _))(Keep.right)
+            .run()
+            .map(bs => Some(bs.utf8String))(ExecutionContext.parasitic)
+        } catch {
+          case NonFatal(e) =>
+            log.error(e, "Error reading {} from {}", name, path)
+            Future.successful(None)
+        }
+      } else {
+        log.warning("Unable to read {} from {} because it doesn't exist.", name, path)
+        Future.successful(None)
       }
-    } else {
-      log.warning("Unable to read {} from {} because it doesn't exist.", name, path)
-      Future.successful(None)
-    }
+    }(ExecutionContext.parasitic)
   }
 
 }

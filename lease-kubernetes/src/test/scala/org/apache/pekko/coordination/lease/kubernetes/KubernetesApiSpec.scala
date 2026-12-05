@@ -15,14 +15,16 @@ package org.apache.pekko.coordination.lease.kubernetes
 
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
-import scala.concurrent.Future
+import scala.concurrent.{ Future, Promise }
 import scala.concurrent.duration._
 import org.apache.pekko
 import pekko.Done
 import pekko.actor.ActorSystem
-import pekko.coordination.lease.kubernetes.internal.KubernetesApiImpl
+import pekko.coordination.lease.kubernetes.internal.{ KubernetesApiImpl, NativeKubernetesApiImpl }
 import pekko.coordination.lease.LeaseException
+import pekko.dispatch.Dispatchers.{ DefaultBlockingDispatcherId, DefaultDispatcherId }
 import pekko.http.scaladsl.model.{ HttpRequest, HttpResponse, StatusCodes }
 import pekko.testkit.TestKit
 import com.github.tomakehurst.wiremock.WireMockServer
@@ -305,6 +307,64 @@ class KubernetesApiSpec
 
       underTestTimeouts.removeLease(lease).failed.futureValue.getMessage shouldEqual
       s"Timed out removing lease [$lease]. It is not known if the remove happened. Is the API server up?"
+    }
+
+    "check missing token files on the blocking dispatcher" in {
+      val fileSystem = ActorSystem(
+        "LeaseFileIO",
+        ConfigFactory.parseString(s"""
+          $DefaultDispatcherId {
+            executor = "thread-pool-executor"
+            thread-pool-executor.fixed-pool-size = 1
+            thread-pool-executor.virtualize = off
+          }
+          $DefaultBlockingDispatcherId {
+            executor = "thread-pool-executor"
+            thread-pool-executor.fixed-pool-size = 1
+            thread-pool-executor.virtualize = off
+          }
+          """))
+      val release = new CountDownLatch(1)
+      try {
+        val started = Promise[Unit]()
+        fileSystem.dispatchers.lookup(DefaultBlockingDispatcherId).execute(() => {
+          started.success(())
+          release.await()
+        })
+        started.future.futureValue
+
+        val dir = Files.createTempDirectory("lease-missing-token")
+        try {
+          val missingToken = dir.resolve("token")
+          val tokenSettings = new KubernetesSettings(
+            "",
+            missingToken.toString,
+            "localhost",
+            wireMockServer.port(),
+            namespace = Some("lease"),
+            "",
+            apiServerRequestTimeout = robustRequestTimeout,
+            secure = false)
+          val legacyToken = new KubernetesApiImpl(fileSystem, tokenSettings).apiToken()
+          val nativeToken = new NativeKubernetesApiImpl(fileSystem, tokenSettings).apiToken()
+
+          // A probe mistakenly submitted to this single-worker dispatcher would finish before the barrier.
+          val defaultBarrier = Promise[Unit]()
+          fileSystem.dispatcher.execute(() => {
+            val _ = defaultBarrier.success(())
+          })
+          defaultBarrier.future.futureValue
+
+          legacyToken.isCompleted shouldBe false
+          nativeToken.isCompleted shouldBe false
+          release.countDown()
+          legacyToken.futureValue shouldBe ""
+          nativeToken.futureValue shouldBe ""
+        } finally Files.delete(dir)
+      } finally {
+        release.countDown()
+        TestKit.shutdownActorSystem(fileSystem)
+      }
     }
 
     "not cache token so it can be rotated" in {

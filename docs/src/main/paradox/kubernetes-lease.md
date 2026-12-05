@@ -169,6 +169,9 @@ pekko {
 
 #### Full configuration options
 
+Namespace and API token file existence checks run on the actor system's blocking I/O dispatcher. Pekko Streams handles the
+file reads on its I/O dispatcher. The token is not cached between lease operations.
+
 @@snip [reference.conf](/lease-kubernetes/src/main/resources/reference.conf)
 
 ### F.A.Q
