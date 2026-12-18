@@ -87,6 +87,8 @@ final class PekkoManagementSettings(val config: Config) {
         s"pekko.management.http.graceful-termination-timeout must be positive (was $d)")
       d
     }
+
+    val WarnOnMissingAuthenticator: Boolean = cc.getBoolean("warn-on-missing-authenticator")
   }
 
   /** Java API */
@@ -112,6 +114,9 @@ final class PekkoManagementSettings(val config: Config) {
 
   /** Java API */
   def getHttpGracefulTerminationTimeout: java.time.Duration = Http.GracefulTerminationTimeout.toJava
+
+  /** Java API */
+  def getHttpWarnOnMissingAuthenticator: Boolean = Http.WarnOnMissingAuthenticator
 
 }
 
