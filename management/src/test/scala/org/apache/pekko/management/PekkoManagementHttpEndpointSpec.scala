@@ -23,7 +23,7 @@ import pekko.http.scaladsl.model.headers.{ Authorization, BasicHttpCredentials }
 import pekko.http.scaladsl.server.{ Directives, Route }
 import pekko.http.scaladsl.server.directives.Credentials
 import pekko.management.scaladsl.{ ManagementRouteProvider, ManagementRouteProviderSettings, PekkoManagement }
-import pekko.testkit.SocketUtil
+import pekko.testkit.{ EventFilter, SocketUtil }
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpecLike
 
@@ -109,6 +109,7 @@ class PekkoManagementHttpEndpointSpec extends AnyWordSpecLike with Matchers {
           s"""
             pekko.management.http.hostname = "127.0.0.1"
             pekko.management.http.port = $httpPort
+            pekko.loggers = ["org.apache.pekko.testkit.TestEventListener"]
             pekko.management.http.routes {
               testNoAuth = "org.apache.pekko.management.HttpManagementEndpointSpecRoutesScaladsl"
             }
@@ -118,15 +119,54 @@ class PekkoManagementHttpEndpointSpec extends AnyWordSpecLike with Matchers {
 
         val management = PekkoManagement(system)
 
-        // Verify that management routes are accessible without authentication.
-        // When no authenticator is configured, a warning is logged:
-        // "No authenticator is configured for Pekko Management HTTP endpoints..."
-        Await.result(management.start(), 10.seconds)
+        // The warning is logged once when the endpoint is started, not on every request.
+        EventFilter
+          .warning(pattern = ".*No authenticator is configured.*", occurrences = 1)
+          .intercept {
+            Await.result(management.start(), 10.seconds)
+            val response1 = Await.result(
+              Http().singleRequest(HttpRequest(uri = s"http://127.0.0.1:$httpPort/scaladsl")),
+              5.seconds)
+            response1.status shouldEqual StatusCodes.OK
+            response1.discardEntityBytes()
+            val response2 = Await.result(
+              Http().singleRequest(HttpRequest(uri = s"http://127.0.0.1:$httpPort/scaladsl")),
+              5.seconds)
+            response2.status shouldEqual StatusCodes.OK
+            response2.discardEntityBytes()
+          }(system)
 
-        val response = Await.result(
-          Http().singleRequest(HttpRequest(uri = s"http://127.0.0.1:$httpPort/scaladsl")),
-          5.seconds)
-        response.status shouldEqual StatusCodes.OK
+        try Await.ready(management.stop(), 5.seconds)
+        finally system.terminate()
+      }
+
+      "not log a warning when no authenticator is configured and warn-on-missing-authenticator is off" in {
+        val httpPort = SocketUtil.temporaryLocalPort()
+        val configClusterHttpManager = ConfigFactory.parseString(
+          s"""
+            pekko.management.http.hostname = "127.0.0.1"
+            pekko.management.http.port = $httpPort
+            pekko.loggers = ["org.apache.pekko.testkit.TestEventListener"]
+            pekko.management.http.warn-on-missing-authenticator = off
+            pekko.management.http.routes {
+              testNoAuth = "org.apache.pekko.management.HttpManagementEndpointSpecRoutesScaladsl"
+            }
+          """)
+
+        implicit val system: ActorSystem = ActorSystem("test", config.withFallback(configClusterHttpManager).resolve())
+
+        val management = PekkoManagement(system)
+
+        // Verify that management routes are accessible without authentication and no warning is logged.
+        EventFilter
+          .warning(pattern = ".*No authenticator is configured.*", occurrences = 0)
+          .intercept {
+            Await.result(management.start(), 10.seconds)
+            val response = Await.result(
+              Http().singleRequest(HttpRequest(uri = s"http://127.0.0.1:$httpPort/scaladsl")),
+              5.seconds)
+            response.status shouldEqual StatusCodes.OK
+          }(system)
 
         try Await.ready(management.stop(), 5.seconds)
         finally system.terminate()

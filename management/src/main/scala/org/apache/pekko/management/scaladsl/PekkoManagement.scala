@@ -196,10 +196,11 @@ final class PekkoManagement(implicit private[pekko] val system: ExtendedActorSys
       val providerSettingsImpl = providerSettings.asInstanceOf[ManagementRouteProviderSettingsImpl]
       (providerSettingsImpl.scaladslAuth, providerSettingsImpl.javadslAuth) match {
         case (None, None) =>
-          log.warning(
-            "No authenticator is configured for Pekko Management HTTP endpoints. " +
-            "All management routes are accessible without authentication. " +
-            "Consider configuring an authenticator via ManagementRouteProviderSettings.withAuth().")
+          if (settings.Http.WarnOnMissingAuthenticator)
+            log.warning(
+              "No authenticator is configured for Pekko Management HTTP endpoints. " +
+              "All management routes are accessible without authentication. " +
+              "Consider configuring an authenticator via ManagementRouteProviderSettings.withAuth().")
           inner
 
         case (Some(asyncAuthenticator), None) =>
@@ -224,9 +225,10 @@ final class PekkoManagement(implicit private[pekko] val system: ExtendedActorSys
     }
 
     if (combinedRoutes.nonEmpty) {
-      basePath {
-        wrapWithAuthenticatorIfPresent(Directives.concat(combinedRoutes: _*))
-      }
+      // Evaluating the wrapped route eagerly here, so that e.g. the missing-authenticator warning
+      // is logged once when the routes are prepared instead of on every request.
+      val wrappedRoutes = wrapWithAuthenticatorIfPresent(Directives.concat(combinedRoutes: _*))
+      basePath(wrappedRoutes)
     } else
       throw new IllegalArgumentException(
         "No routes configured for pekko management! " +

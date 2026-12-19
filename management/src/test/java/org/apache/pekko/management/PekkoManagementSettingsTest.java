@@ -48,4 +48,12 @@ public class PekkoManagementSettingsTest {
             .getHttpGracefulTerminationTimeout();
     assertEquals(Duration.ofSeconds(7), timeout);
   }
+
+  @Test
+  public void exposesWarnOnMissingAuthenticator() {
+    assertTrue(settings("").getHttpWarnOnMissingAuthenticator());
+    assertFalse(
+        settings("pekko.management.http.warn-on-missing-authenticator = off")
+            .getHttpWarnOnMissingAuthenticator());
+  }
 }

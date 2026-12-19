@@ -143,6 +143,14 @@ You can also refer to [PekkoManagementHttpEndpointSpec](https://github.com/apach
 To enable Basic Authentication you need to provide an authenticator object before starting the management extension.
 You can find more information in @extref:[Authenticate Basic Async directive](pekko-http:routing-dsl/directives/security-directives/authenticateBasicAsync.html)
 
+A warning is logged when the management HTTP endpoint is started without an authenticator. If the endpoint is intentionally
+unauthenticated, for example because it is only reachable from trusted pods within the cluster, you can acknowledge that and
+suppress the warning with:
+
+```
+pekko.management.http.warn-on-missing-authenticator = off
+```
+
 Scala
 :  @@snip[CompileOnly.scala](/management/src/test/scala/org/apache/pekko/management/CompileOnly.scala){ #basic-auth }
 
