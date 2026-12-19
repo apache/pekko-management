@@ -143,6 +143,17 @@ You can also refer to [PekkoManagementHttpEndpointSpec](https://github.com/apach
 To enable Basic Authentication you need to provide an authenticator object before starting the management extension.
 You can find more information in @extref:[Authenticate Basic Async directive](pekko-http:routing-dsl/directives/security-directives/authenticateBasicAsync.html)
 
+Scala
+:  @@snip[CompileOnly.scala](/management/src/test/scala/org/apache/pekko/management/CompileOnly.scala){ #basic-auth }
+
+Java
+:  @@snip[CodeExamples.java](/management/src/test/java/org/apache/pekko/management/CodeExamples.java){ #basic-auth }
+
+You can combine the two security options in order to enable HTTPS as well as basic authentication.
+In order to do this, invoke `start(transformSettings)` where `transformSettings` is a function
+to amend the `ManagementRouteProviderSettings`. Use `.withAuth` and `.withHttpsConnectionContext`
+if the `ManagementRouteProviderSettings` to enable authentication and HTTPS respectively.
+
 A warning is logged when the management HTTP endpoint is started without an authenticator. If the endpoint is intentionally
 unauthenticated, for example because it is only reachable from trusted pods within the cluster, you can acknowledge that and
 suppress the warning with:
@@ -150,18 +161,6 @@ suppress the warning with:
 ```
 pekko.management.http.warn-on-missing-authenticator = off
 ```
-
-Scala
-:  @@snip[CompileOnly.scala](/management/src/test/scala/org/apache/pekko/management/CompileOnly.scala){ #basic-auth }
-
-Java
-:  @@snip[CodeExamples.java](/management/src/test/java/org/apache/pekko/management/CodeExamples.java){ #basic-auth }
-
-
-You can combine the two security options in order to enable HTTPS as well as basic authentication.
-In order to do this, invoke `start(transformSettings)` where `transformSettings` is a function
-to amend the `ManagementRouteProviderSettings`. Use `.withAuth` and `.withHttpsConnectionContext`
-if the `ManagementRouteProviderSettings` to enable authentication and HTTPS respectively.
 
 #### Basic Authentication and Cluster Bootstrap
 
