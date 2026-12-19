@@ -28,7 +28,7 @@ object Dependencies {
   val jacksonVersion = "2.23.1"
 
   val log4j2Version = "2.26.1"
-  val logbackVersion = "1.6.8"
+  val logbackVersion = "1.6.10"
   val slf4jVersion = "2.0.20"
 
   // often called-in transitively with insecure versions of databind / core
