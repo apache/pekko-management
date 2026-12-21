@@ -22,6 +22,8 @@ commands := commands.value.filterNot { command =>
 }
 
 ThisBuild / resolvers += Resolver.ApacheMavenSnapshotsRepo
+// TODO remove the staging resolver once Pekko 2.1.0 is released
+ThisBuild / resolvers += Resolver.ApacheMavenStagingRepo
 ThisBuild / reproducibleBuildsCheckResolver := Resolver.ApacheMavenStagingRepo
 
 ThisBuild / javafmtFormatterCompatibleJavaVersion := 17
