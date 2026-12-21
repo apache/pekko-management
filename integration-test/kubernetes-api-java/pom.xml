@@ -26,11 +26,25 @@
     <maven.compiler.source>17</maven.compiler.source>
     <maven.compiler.target>17</maven.compiler.target>
     <encoding>UTF-8</encoding>
-    <pekko.version>2.0.0</pekko.version>
+    <pekko.version>2.1.0</pekko.version>
     <pekko.http.version>2.0.1</pekko.http.version>
     <pekko-management.version>0.0.0</pekko-management.version> <!-- set by build -->
     <scala.binary.version>2.13</scala.binary.version>
   </properties>
+
+  <!-- TODO remove the staging repository once Pekko 2.1.0 is released -->
+  <repositories>
+    <repository>
+      <id>apache-staging</id>
+      <url>https://repository.apache.org/content/groups/staging/</url>
+      <releases>
+        <enabled>true</enabled>
+      </releases>
+      <snapshots>
+        <enabled>false</enabled>
+      </snapshots>
+    </repository>
+  </repositories>
 
   <dependencies>
     <dependency>
