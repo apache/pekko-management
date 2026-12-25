@@ -32,20 +32,6 @@
     <scala.binary.version>2.13</scala.binary.version>
   </properties>
 
-  <!-- TODO remove the staging repository once Pekko 2.1.0 is released -->
-  <repositories>
-    <repository>
-      <id>apache-staging</id>
-      <url>https://repository.apache.org/content/groups/staging/</url>
-      <releases>
-        <enabled>true</enabled>
-      </releases>
-      <snapshots>
-        <enabled>false</enabled>
-      </snapshots>
-    </repository>
-  </repositories>
-
   <dependencies>
     <dependency>
       <groupId>org.apache.pekko</groupId>
