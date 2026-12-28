@@ -73,7 +73,7 @@ lazy val root = project
     GlobalScope / parallelExecution := false)
   .enablePlugins(NoPublish)
 
-val mimaCompareVersion = "1.0.0"
+val mimaCompareVersion = "2.0.0"
 lazy val mimaPreviousArtifactsSet = mimaPreviousArtifacts := {
   // no MiMa check for the next Scala 3 version, there are no released artifacts built with it
   if (scalaVersion.value == Dependencies.scala3NextVersion)
