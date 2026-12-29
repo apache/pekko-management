@@ -13,14 +13,10 @@
 
 package org.apache.pekko.management
 
-import scala.annotation.nowarn
-import scala.concurrent.duration.DurationInt
-
 import com.typesafe.config.ConfigFactory
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
-@nowarn("msg=deprecated")
 class HealthCheckSettingsSpec extends AnyWordSpec with Matchers {
 
   "Health Check Settings" should {
@@ -70,26 +66,6 @@ class HealthCheckSettingsSpec extends AnyWordSpec with Matchers {
         livenessPath = "",
         checkDuration = java.time.Duration.ofSeconds(1L))
         .startupChecks shouldEqual Nil
-    }
-
-    "be creatable with legacy create method" in {
-      HealthCheckSettings.create(
-        readinessChecks = java.util.Collections.emptyList(),
-        livenessChecks = java.util.Collections.emptyList(),
-        readinessPath = "",
-        livenessPath = "",
-        checkDuration = java.time.Duration.ofSeconds(1L))
-        .startupChecks shouldEqual Nil
-    }
-
-    "be creatable with legacy constructor" in {
-      val healthCheckSettings = new HealthCheckSettings(
-        readinessChecks = Nil,
-        livenessChecks = Nil,
-        readinessPath = "",
-        livenessPath = "",
-        checkTimeout = 1.seconds)
-      healthCheckSettings.livenessChecks shouldEqual Nil
     }
   }
 
