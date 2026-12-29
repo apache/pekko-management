@@ -1,3 +1,12 @@
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  license agreements; and to You under the Apache License, version 2.0:
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+  This file is part of the Apache Pekko project, which was derived from Akka.
+-->
+
 # Rolling Updates
 
 Rolling updates allow you to update an application by gradually replacing old nodes with new ones. This ensures that the application remains available throughout the update process, with minimal disruption to clients.
@@ -32,11 +41,11 @@ to start a rolling redeploy starting at the newest node. Then `ClusterSingleton`
 
 ## Kubernetes Rolling Updates
 
-Starting from Kubernetes v1.22, ReplicaSets are not scaled down with the youngest node first (see details [here](https://github.com/kubernetes/enhancements/tree/master/keps/sig-apps/2185-random-pod-select-on-replicaset-downscale)). That is because after some time all nodes that were brought up in the same time bucket are treated as equally old and the node to scale down first is chosen randomly.
+Kubernetes may not remove the youngest pod first when scaling down a ReplicaSet. For example, pods created around the same time can be grouped into the same age bucket.
 
-As mentioned previously, the oldest node in a Pekko cluster has a special role as it hosts singletons. If the oldest node in a cluster changes frequently, singletons need to be moved around as well which can have undesired consequences.
+The Pod Deletion Cost extension assigns higher costs to older Pekko members. Kubernetes uses the `controller.kubernetes.io/pod-deletion-cost` pod annotation as a [best-effort preference](https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#pod-deletion-cost) to remove lower-cost pods in the same ReplicaSet first. This can reduce unnecessary singleton moves, but it does not guarantee pod deletion order.
 
-This module provides the Pod Deletion Cost extension which automatically annotates older pods so that they are selected last when removing nodes, providing for better overall stability for the cluster operations.
+A [Deployment rolling update](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment) scales down old ReplicaSets and scales up a new one. As Kubernetes scales down an old ReplicaSet, higher deletion costs can favor keeping older Pekko members until later in that ReplicaSet's scale-down. This preference cannot keep a pod in a ReplicaSet that is scaled to zero.
 
 ### Project Info
 
@@ -254,7 +263,8 @@ setting `pekko.rollingupdate.kubernetes.namespace` or by providing `KUBERNETES_N
 
 #### Role based access control
 
-Make sure to provide access to the corresponding RBAC rules `apiGroups` and `resources` like this:
+`AppVersionRevision` reads its own Pod and then its owning ReplicaSet by name. It only needs `get` on those resources.
+If you also use @ref:[Kubernetes API discovery](discovery/kubernetes.md#role-based-access-control), also grant permission to list pods.
 
 ```yaml
 kind: Role
@@ -262,9 +272,12 @@ apiVersion: rbac.authorization.k8s.io/v1
 metadata:
   name: pod-reader
 rules:
-- apiGroups: ["apps", ""]
-  resources: ["pods", "replicasets"]
-  verbs: ["get", "list"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get"]
+- apiGroups: ["apps"]
+  resources: ["replicasets"]
+  verbs: ["get"]
 ---
 kind: RoleBinding
 apiVersion: rbac.authorization.k8s.io/v1

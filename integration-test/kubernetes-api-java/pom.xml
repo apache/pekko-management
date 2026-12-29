@@ -1,3 +1,11 @@
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  license agreements; and to You under the Apache License, version 2.0:
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+  This file is part of the Apache Pekko project, which was derived from Akka.
+-->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <groupId>org.apache.pekko</groupId>
@@ -15,11 +23,11 @@
   </licenses>
 
   <properties>
-    <maven.compiler.source>1.8</maven.compiler.source>
-    <maven.compiler.target>1.8</maven.compiler.target>
+    <maven.compiler.source>17</maven.compiler.source>
+    <maven.compiler.target>17</maven.compiler.target>
     <encoding>UTF-8</encoding>
-    <pekko.version>1.2.1</pekko.version>
-    <pekko.http.version>1.2.0</pekko.http.version>
+    <pekko.version>2.1.0</pekko.version>
+    <pekko.http.version>2.0.1</pekko.http.version>
     <pekko-management.version>0.0.0</pekko-management.version> <!-- set by build -->
     <scala.binary.version>2.13</scala.binary.version>
   </properties>
@@ -43,7 +51,7 @@
     <dependency>
       <groupId>ch.qos.logback</groupId>
       <artifactId>logback-classic</artifactId>
-      <version>1.5.37</version>
+      <version>1.6.10</version>
     </dependency>
     <dependency>
       <groupId>org.apache.pekko</groupId>
@@ -145,7 +153,8 @@
                   <exec>
                     <args>/bin/sh</args>
                     <args>-c</args>
-                    <args>java -jar /maven/integration-test-kubernetes-api-java-allinone.jar</args>
+                    <!-- Agrona requires this JVM option to work on recent JDKs -->
+                    <args>java --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED -jar /maven/integration-test-kubernetes-api-java-allinone.jar</args>
                   </exec>
                 </entryPoint>
                 <assembly>

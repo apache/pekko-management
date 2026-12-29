@@ -61,7 +61,7 @@ final class ClusterBootstrapSettings(config: Config, log: LoggingAdapter) {
     def effectiveName(system: ActorSystem): String =
       discoveryConfig.optDefinedValue("effective-name").getOrElse {
         val service =
-          serviceName.getOrElse(system.name.toLowerCase(Locale.ROOT).replaceAll(" ", "-").replace("_", "-"))
+          serviceName.getOrElse(system.name.toLowerCase(Locale.ROOT).replace(" ", "-").replace("_", "-"))
 
         val namespace = serviceNamespace match {
           case Some(ns) => s".$ns"
@@ -139,7 +139,25 @@ final class ClusterBootstrapSettings(config: Config, log: LoggingAdapter) {
       private val httpClientConfig = contactPointConfig.getConfig("http-client")
 
       val caPath: String = httpClientConfig.getString("ca-path")
-      val tlsVersion: String = httpClientConfig.getString("tls-version")
+      val minTlsVersion: String = httpClientConfig.getString("tls-version")
+
+      @deprecated("Use minTlsVersion instead", "2.0.0")
+      val tlsVersion: String = minTlsVersion
+
+      /**
+       * The username sent as HTTP Basic credentials with the requests made to the contact points.
+       * `None` means that no `Authorization` header is sent.
+       */
+      val basicAuthUsername: Option[String] = httpClientConfig.optValue("basic-auth.username")
+
+      /** The password that goes with [[basicAuthUsername]]. */
+      val basicAuthPassword: String = httpClientConfig.getString("basic-auth.password")
+
+      /**
+       * Whether the credentials may be sent to contact points over plain `http`. When this is `false` (the default),
+       * cluster bootstrap refuses to probe with credentials unless the contact points are reached over `https`.
+       */
+      val basicAuthAllowInsecureHttp: Boolean = httpClientConfig.getBoolean("basic-auth.allow-insecure-http")
     }
 
     val fallbackPort: Int =
@@ -154,6 +172,10 @@ final class ClusterBootstrapSettings(config: Config, log: LoggingAdapter) {
     val probingFailureTimeout: FiniteDuration =
       contactPointConfig.getDuration("probing-failure-timeout", TimeUnit.MILLISECONDS).millis
 
+    /** How long a single probe request may take before it is counted as failed. */
+    val probingRequestTimeout: FiniteDuration =
+      contactPointConfig.getDuration("probing-request-timeout", TimeUnit.MILLISECONDS).millis
+
     val probeInterval: FiniteDuration =
       contactPointConfig.getDuration("probe-interval", TimeUnit.MILLISECONDS).millis
 
@@ -163,11 +185,29 @@ final class ClusterBootstrapSettings(config: Config, log: LoggingAdapter) {
     val httpMaxSeedNodesToExpose: Int = 5
   }
 
+  // checked here, and not in the nested object, because that is only initialised on first access
+  require(
+    contactPoint.httpClient.basicAuthUsername.isDefined || contactPoint.httpClient.basicAuthPassword.isEmpty,
+    "contact-point.http-client.basic-auth.password is set but basic-auth.username is empty")
+  require(
+    !contactPoint.httpClient.basicAuthUsername.exists(_.contains(':')),
+    "contact-point.http-client.basic-auth.username must not contain a colon")
+
   /** Java API */
   def getContactPointFallbackPort: Int = contactPoint.fallbackPort
 
+  if (contactPoint.probingRequestTimeout >= contactPoint.probingFailureTimeout)
+    log.warning(
+      "contact-point.probing-request-timeout [{}] is not shorter than contact-point.probing-failure-timeout [{}]. " +
+      "A probe request that times out will not be retried, the contact point is rediscovered instead.",
+      contactPoint.probingRequestTimeout,
+      contactPoint.probingFailureTimeout)
+
   /** Java API */
   def getContactPointProbingFailureTimeout: java.time.Duration = contactPoint.probingFailureTimeout.toJava
+
+  /** Java API */
+  def getContactPointProbingRequestTimeout: java.time.Duration = contactPoint.probingRequestTimeout.toJava
 
   object joinDecider {
     val implClass: String = bootConfig.getString("join-decider.class")

@@ -16,8 +16,8 @@ package org.apache.pekko.rollingupdate.kubernetes
 import java.text.Normalizer
 import java.util.Locale
 
-import scala.collection.immutable
 import scala.concurrent.Future
+import scala.util.matching.Regex
 
 import org.apache.pekko
 import pekko.Done
@@ -29,7 +29,7 @@ import pekko.cluster.UniqueAddress
  * INTERNAL API
  */
 @InternalApi
-private[pekko] final case class PodCostResource(version: String, pods: immutable.Seq[PodCost])
+private[pekko] final case class PodCostResource(version: String, pods: Seq[PodCost])
 
 /**
  * INTERNAL API
@@ -58,7 +58,10 @@ private[pekko] final case class PodCost(podName: String, cost: Int, address: Str
 /**
  * INTERNAL API
  */
-@InternalApi private[pekko] sealed class ReadRevisionException(message: String) extends RuntimeException(message)
+@InternalApi private[pekko] sealed class ReadRevisionException(message: String, cause: Throwable)
+    extends RuntimeException(message, cause) {
+  def this(message: String) = this(message, null)
+}
 
 /**
  * INTERNAL API
@@ -80,6 +83,9 @@ private[pekko] final case class PodCost(podName: String, cost: Int, address: Str
  */
 @InternalApi private[pekko] object KubernetesApi {
 
+  private val InvalidDNS1039Chars = "[^-a-z0-9]".r
+  private[kubernetes] val InvalidResourceNameChars: Regex = """[^\da-zA-Z\-\.]""".r
+
   /**
    * Removes from the leading and trailing positions the specified characters.
    */
@@ -92,11 +98,9 @@ private[pekko] final case class PodCost(podName: String, cost: Int, address: Str
    * Validates the resulting name to be at most 63 characters, otherwise throws `IllegalArgumentException`.
    */
   def makeDNS1039Compatible(name: String): String = {
-    val normalized =
-      Normalizer.normalize(name, Normalizer.Form.NFKD)
-        .toLowerCase(Locale.ROOT)
-        .replaceAll("[_.]", "-")
-        .replaceAll("[^-a-z0-9]", "")
+    val lower = Normalizer.normalize(name, Normalizer.Form.NFKD).toLowerCase(Locale.ROOT)
+    val withHyphens = lower.replace('_', '-').replace('.', '-')
+    val normalized = InvalidDNS1039Chars.replaceAllIn(withHyphens, "")
     if (normalized.length > 63)
       throw new IllegalArgumentException(
         s"Resource name [$normalized] is too long. At most 63 characters are accepted. " +
@@ -138,6 +142,6 @@ private[pekko] trait KubernetesApi {
   def updatePodCostResource(
       crName: String,
       version: String,
-      pods: immutable.Seq[PodCost]): Future[Either[PodCostResource, PodCostResource]]
+      pods: Seq[PodCost]): Future[Either[PodCostResource, PodCostResource]]
 
 }

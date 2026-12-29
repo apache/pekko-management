@@ -13,6 +13,7 @@
 
 package org.apache.pekko.management.javadsl
 
+import java.lang.{ Iterable => JIterable }
 import java.util.concurrent.CompletionStage
 import java.util.function.Supplier
 import java.util.function.{ Function => JFunction }
@@ -22,11 +23,14 @@ import org.apache.pekko
 import pekko.actor.ActorSystem
 import pekko.actor.ExtendedActorSystem
 import pekko.actor.setup.Setup
+import pekko.annotation.InternalApi
 import pekko.management.HealthCheckSettings
 import pekko.management.internal.HealthChecksImpl
 
+import scala.jdk.CollectionConverters._
 import scala.jdk.FunctionConverters._
 import scala.jdk.FutureConverters._
+import scala.jdk.OptionConverters._
 
 /**
  * Can be used to instantiate health checks directly rather than rely on the
@@ -76,14 +80,36 @@ final class HealthChecks(system: ExtendedActorSystem, settings: HealthCheckSetti
     aliveResult().thenApply(((r: CheckResult) => r.isSuccess).asJava)
 }
 
+/**
+ * INTERNAL API
+ */
+@InternalApi private[javadsl] object HealthCheckSetups {
+
+  /**
+   * Adapts a function with wildcard types so that the resulting list is a read-only copy that can't be
+   * used to add elements of the wrong type to the list returned by the original function.
+   */
+  def readOnlyCopy(
+      createHealthChecks: JFunction[? >: ActorSystem,
+        ? <: JIterable[? <: Supplier[? <: CompletionStage[java.lang.Boolean]]]])
+      : JFunction[ActorSystem, JList[Supplier[CompletionStage[java.lang.Boolean]]]] = { system =>
+    val healthChecks: JIterable[? <: Supplier[? <: CompletionStage[java.lang.Boolean]]] =
+      createHealthChecks.apply(system)
+    // the cast is safe because a Supplier only produces values
+    healthChecks.asScala.toList.map(_.asInstanceOf[Supplier[CompletionStage[java.lang.Boolean]]]).asJava
+  }
+}
+
 object StartupCheckSetup {
 
   /**
    * Programmatic definition of startup checks
    */
-  def create(createHealthChecks: JFunction[ActorSystem, JList[Supplier[CompletionStage[java.lang.Boolean]]]])
+  def create(
+      createHealthChecks: JFunction[? >: ActorSystem,
+        ? <: JIterable[? <: Supplier[? <: CompletionStage[java.lang.Boolean]]]])
       : StartupCheckSetup = {
-    new StartupCheckSetup(createHealthChecks)
+    new StartupCheckSetup(HealthCheckSetups.readOnlyCopy(createHealthChecks))
   }
 }
 
@@ -98,9 +124,11 @@ object ReadinessCheckSetup {
   /**
    * Programmatic definition of readiness checks
    */
-  def create(createHealthChecks: JFunction[ActorSystem, JList[Supplier[CompletionStage[java.lang.Boolean]]]])
+  def create(
+      createHealthChecks: JFunction[? >: ActorSystem,
+        ? <: JIterable[? <: Supplier[? <: CompletionStage[java.lang.Boolean]]]])
       : ReadinessCheckSetup = {
-    new ReadinessCheckSetup(createHealthChecks)
+    new ReadinessCheckSetup(HealthCheckSetups.readOnlyCopy(createHealthChecks))
   }
 
 }
@@ -116,9 +144,11 @@ object LivenessCheckSetup {
   /**
    * Programmatic definition of liveness checks
    */
-  def create(createHealthChecks: JFunction[ActorSystem, JList[Supplier[CompletionStage[java.lang.Boolean]]]])
+  def create(
+      createHealthChecks: JFunction[? >: ActorSystem,
+        ? <: JIterable[? <: Supplier[? <: CompletionStage[java.lang.Boolean]]]])
       : LivenessCheckSetup = {
-    new LivenessCheckSetup(createHealthChecks)
+    new LivenessCheckSetup(HealthCheckSetups.readOnlyCopy(createHealthChecks))
   }
 
 }
@@ -130,9 +160,13 @@ final class LivenessCheckSetup private (
     val createHealthChecks: JFunction[ActorSystem, JList[Supplier[CompletionStage[java.lang.Boolean]]]]) extends Setup
 
 /**
- * Result for readiness and liveness checks
+ * Result for startup, readiness and liveness checks, constructor is *Internal API*
  */
-final class CheckResult private[javadsl] (private val result: Either[String, Unit]) {
+final class CheckResult @InternalApi private[javadsl] (private val result: Either[String, Unit]) {
+
+  /**
+   * The reason the check failed, empty if the check succeeded
+   */
   def failure: Optional[String] =
     Optional.ofNullable(result.left.toOption.orNull)
 
@@ -140,6 +174,10 @@ final class CheckResult private[javadsl] (private val result: Either[String, Uni
 
   def isSuccess: java.lang.Boolean = result.isRight
 
+  /**
+   * Present if the check succeeded, empty if the check failed. The element carries no
+   * information, use [[isSuccess]] to find out whether the check succeeded.
+   */
   def success: Optional[Unit] =
-    Optional.ofNullable(result.toOption.orNull)
+    result.toOption.toJava
 }

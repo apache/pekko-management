@@ -9,6 +9,9 @@ on:
       - 1.*
     tags-ignore: [ v.* ]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Build and Test
@@ -20,6 +23,7 @@ jobs:
         include:
           - { javaVersion: 17,  scalaVersion: 2.13, sbtOpts: '' }
           - { javaVersion: 17,  scalaVersion: 3.3,  sbtOpts: '' }
+          - { javaVersion: 17,  scalaVersion: 3.9,  sbtOpts: '' }
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -33,16 +37,16 @@ jobs:
           git checkout scratch
 
       - name: Setup Java ${{ matrix.javaVersion }}
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: ${{ matrix.javaVersion }}
 
       - name: Install sbt
-        uses: sbt/setup-sbt@3afe9cf056c5d139bfc46579af1192d77a2f0821 # v1.4.0
+        uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
           
       - name: Cache Coursier cache
-        uses: coursier/cache-action@95e5b1029b6b86e7bac033ee44a0697d8a527d2d # v8.1.1
+        uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
 
       # hack to solve "Cannot assign requested address" issue - https://github.community/t/github-action-and-oserror-errno-99-cannot-assign-requested-address/173973/1
       - name: Add the current IP address, long hostname and short hostname record to /etc/hosts file
@@ -74,16 +78,39 @@ jobs:
           git fetch origin pull/${{ github.event.pull_request.number }}/merge:scratch
           git checkout scratch
       - name: Setup Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
       - name: Install sbt
-        uses: sbt/setup-sbt@3afe9cf056c5d139bfc46579af1192d77a2f0821 # v1.4.0
+        uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
           
       - name: Cache Coursier cache
-        uses: coursier/cache-action@95e5b1029b6b86e7bac033ee44a0697d8a527d2d # v8.1.1
+        uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
 
       - name: Create all API docs for artifacts/website and all reference docs
-        run: sbt "unidoc; docs/paradox"
+        run: |
+          sbt "unidoc; docs/paradox" \
+            'set Seq(ThisBuild / version := "1.2.1", management / isSnapshot := false)' 'management/makePom' \
+            'set Seq(ThisBuild / version := "1.2.1-SNAPSHOT", management / isSnapshot := true)' 'management/makePom' \
+            'set Seq(ThisBuild / version := "1.2.0", management / isSnapshot := true)' 'management/makePom' \
+            'set Seq(ThisBuild / version := "1.2.2-SNAPSHOT", management / isSnapshot := false)' 'management/makePom'
+
+      - name: Verify release notes metadata in generated POMs
+        shell: python
+        run: |
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          # Give each classification case a distinct POM file.
+          for version, has_release_notes in (
+              ("1.2.1", True),
+              ("1.2.1-SNAPSHOT", False),
+              ("1.2.0", False),
+              ("1.2.2-SNAPSHOT", False),
+          ):
+              pom, = Path("management/target").glob(f"scala-*/pekko-management_*-{version}.pom")
+              props = ElementTree.parse(pom).findall("{*}properties/{*}info.releaseNotesUrl")
+              release_notes_url = f"https://pekko.apache.org/docs/pekko-management/{version}/release-notes/index.html"
+              assert [prop.text for prop in props] == ([release_notes_url] if has_release_notes else []), pom

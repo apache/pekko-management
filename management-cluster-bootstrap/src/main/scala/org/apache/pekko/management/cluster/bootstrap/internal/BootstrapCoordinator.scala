@@ -16,7 +16,7 @@ package org.apache.pekko.management.cluster.bootstrap.internal
 import java.time.LocalDateTime
 import java.util.concurrent.ThreadLocalRandom
 import scala.collection.immutable
-import scala.concurrent.ExecutionContext
+import scala.concurrent.{ ExecutionContext, Future }
 import org.apache.pekko
 import pekko.actor.Actor
 import pekko.actor.ActorRef
@@ -34,6 +34,7 @@ import pekko.pattern.pipe
 
 import scala.concurrent.duration._
 import scala.util.Try
+import scala.util.control.NonFatal
 import pekko.event.Logging
 import pekko.management.cluster.bootstrap.{
   BootstrapLogMarker,
@@ -85,7 +86,7 @@ private[pekko] object BootstrapCoordinator {
       lookup: Lookup,
       fallbackPort: Int,
       filterOnFallbackPort: Boolean,
-      contactPoints: immutable.Seq[ResolvedTarget]): immutable.Iterable[ResolvedTarget] = {
+      contactPoints: Seq[ResolvedTarget]): immutable.Iterable[ResolvedTarget] = {
 
     // if the user has specified a port name in the search, don't do any filtering and assume it
     // is handled in the service discovery mechanism
@@ -93,8 +94,8 @@ private[pekko] object BootstrapCoordinator {
       contactPoints
     } else {
       contactPoints.groupBy(_.host).flatMap {
-        case (_, immutable.Seq(singleResult)) =>
-          immutable.Seq(singleResult)
+        case (_, Seq(singleResult)) =>
+          Seq(singleResult)
         case (_, multipleResults) =>
           if (multipleResults.exists(_.port.isDefined)) {
             multipleResults.filter(_.port.contains(fallbackPort))
@@ -157,6 +158,10 @@ private[pekko] class BootstrapCoordinator(
     settings.contactPointDiscovery.portName,
     settings.contactPointDiscovery.protocol)
 
+  // Probes that carry credentials are only sent to contact points that service discovery currently returns.
+  private val stopProbingRemovedContactPoints: Boolean =
+    HttpContactPointBootstrap.basicAuthCredentials(settings).isDefined
+
   private var lastContactsObservation: Option[ServiceContactsObservation] = None
   private var seedNodesObservations: Map[ResolvedTarget, SeedNodesObservation] = Map.empty
 
@@ -198,6 +203,14 @@ private[pekko] class BootstrapCoordinator(
 
   /** Awaiting initial signal to start the bootstrap process */
   override def receive: Receive = {
+    case InitiateBootstrapping(selfContactPoint)
+        if !HttpContactPointBootstrap.mayProbeWithScheme(settings, selfContactPoint.scheme) =>
+      log.error(
+        "Cluster bootstrap is not started. {} Scheme: [{}]",
+        HttpContactPointBootstrap.InsecureBasicAuthMessage,
+        selfContactPoint.scheme)
+      context.stop(self)
+
     case InitiateBootstrapping(selfContactPoint) =>
       log.info(
         BootstrapLogMarker.init,
@@ -333,19 +346,39 @@ private[pekko] class BootstrapCoordinator(
       case (contactPoint, _) => !newObservation.observedContactPoints.contains(contactPoint)
     }
 
-    // TODO stop the obsolete children (they are stopped when probing fails for too long)
+    if (stopProbingRemovedContactPoints) {
+      // The probes carry credentials, so they must stop as soon as a contact point is no longer discovered,
+      // and not only once probing it has failed for `probing-failure-timeout`: its address may by then belong
+      // to something else.
+      val currentProbeNames =
+        newObservation.observedContactPoints.map(cp => probeName(probeBaseUri(selfContactPointScheme, cp)))
+      context.children.foreach { child =>
+        if (!currentProbeNames.contains(child.path.name)) {
+          log.info("Stopping [{}], its contact point is no longer returned by discovery", child.path.name)
+          context.stop(child)
+        }
+      }
+    }
+    // without credentials the obsolete children are stopped when probing fails for too long
 
     newObservation.observedContactPoints.foreach(ensureProbing(selfContactPointScheme, _))
   }
 
+  private def probeBaseUri(selfContactPointScheme: String, contactPoint: ResolvedTarget): Uri = {
+    val targetPort = contactPoint.port.getOrElse(settings.contactPoint.fallbackPort)
+    val rawBaseUri = Uri(selfContactPointScheme, Uri.Authority(Uri.Host(contactPoint.host), targetPort))
+    settings.managementBasePath.fold(rawBaseUri)(prefix => rawBaseUri.withPath(Uri.Path(s"/$prefix")))
+  }
+
+  private def probeName(baseUri: Uri): String =
+    HttpContactPointBootstrap.name(baseUri.authority.host, baseUri.authority.port)
+
   private[internal] def ensureProbing(
       selfContactPointScheme: String,
       contactPoint: ResolvedTarget): Option[ActorRef] = {
-    val targetPort = contactPoint.port.getOrElse(settings.contactPoint.fallbackPort)
-    val rawBaseUri = Uri(selfContactPointScheme, Uri.Authority(Uri.Host(contactPoint.host), targetPort))
-    val baseUri = settings.managementBasePath.fold(rawBaseUri)(prefix => rawBaseUri.withPath(Uri.Path(s"/$prefix")))
+    val baseUri = probeBaseUri(selfContactPointScheme, contactPoint)
 
-    val childActorName = HttpContactPointBootstrap.name(baseUri.authority.host, baseUri.authority.port)
+    val childActorName = probeName(baseUri)
     log.debug("Ensuring probing actor: " + childActorName)
 
     // This should never really happen in well configured env, but it may happen that someone is confused with ports
@@ -392,8 +425,17 @@ private[pekko] class BootstrapCoordinator(
 
         decisionInProgress = true
 
-        joinDecider
-          .decide(info)
+        // `JoinDecider` is user-pluggable, and an implementation may throw synchronously before it ever
+        // builds a Future - `SelfAwareJoinDecider` itself resolves the self contact point synchronously -
+        // and `recover` would not see that. Letting it escape would leave `decisionInProgress` stuck true
+        // and stop this coordinator deciding ever again.
+        val decision =
+          try joinDecider.decide(info)
+          catch {
+            case NonFatal(e) => Future.failed(e)
+          }
+
+        decision
           .recover {
             case e =>
               log.error(e, "Join decision failed: {}", e)

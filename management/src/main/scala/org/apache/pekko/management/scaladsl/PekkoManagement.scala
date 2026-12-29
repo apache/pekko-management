@@ -38,7 +38,6 @@ import java.util.Optional
 import java.util.concurrent.atomic.AtomicReference
 
 import scala.annotation.tailrec
-import scala.collection.immutable
 import scala.concurrent.{ Future, Promise }
 import scala.jdk.FutureConverters._
 import scala.jdk.OptionConverters._
@@ -63,7 +62,6 @@ final class PekkoManagement(implicit private[pekko] val system: ExtendedActorSys
     dependencies = List(
       "pekko-discovery-consul",
       "pekko-discovery-aws-api",
-      "pekko-discovery-marathon-api",
       "pekko-discovery-aws-api-async",
       "pekko-discovery-kubernetes-api",
       "pekko-lease-kubernetes",
@@ -78,7 +76,7 @@ final class PekkoManagement(implicit private[pekko] val system: ExtendedActorSys
 
   import system.dispatcher
 
-  private val routeProviders: immutable.Seq[ManagementRouteProvider] = loadRouteProviders()
+  private val routeProviders: Seq[ManagementRouteProvider] = loadRouteProviders()
 
   private val bindingFuture = new AtomicReference[(ManagementRouteProviderSettings, Future[Http.ServerBinding])]()
   private val selfUriPromise = Promise[Uri]()
@@ -198,6 +196,11 @@ final class PekkoManagement(implicit private[pekko] val system: ExtendedActorSys
       val providerSettingsImpl = providerSettings.asInstanceOf[ManagementRouteProviderSettingsImpl]
       (providerSettingsImpl.scaladslAuth, providerSettingsImpl.javadslAuth) match {
         case (None, None) =>
+          if (settings.Http.WarnOnMissingAuthenticator)
+            log.warning(
+              "No authenticator is configured for Pekko Management HTTP endpoints. " +
+              "All management routes are accessible without authentication. " +
+              "Consider configuring an authenticator via ManagementRouteProviderSettings.withAuth().")
           inner
 
         case (Some(asyncAuthenticator), None) =>
@@ -222,9 +225,10 @@ final class PekkoManagement(implicit private[pekko] val system: ExtendedActorSys
     }
 
     if (combinedRoutes.nonEmpty) {
-      basePath {
-        wrapWithAuthenticatorIfPresent(Directives.concat(combinedRoutes: _*))
-      }
+      // Evaluating the wrapped route eagerly here, so that e.g. the missing-authenticator warning
+      // is logged once when the routes are prepared instead of on every request.
+      val wrappedRoutes = wrapWithAuthenticatorIfPresent(Directives.concat(combinedRoutes: _*))
+      basePath(wrappedRoutes)
     } else
       throw new IllegalArgumentException(
         "No routes configured for pekko management! " +
@@ -238,11 +242,13 @@ final class PekkoManagement(implicit private[pekko] val system: ExtendedActorSys
     if (binding == null) {
       Future.successful(Done)
     } else if (bindingFuture.compareAndSet(binding, null)) {
-      binding._2.flatMap(_.unbind()).map((_: Any) => Done)
+      binding._2
+        .flatMap(_.terminate(settings.Http.GracefulTerminationTimeout))
+        .map((_: Any) => Done)
     } else stop() // retry, CAS was not successful, someone else completed the stop()
   }
 
-  private def loadRouteProviders(): immutable.Seq[ManagementRouteProvider] = {
+  private def loadRouteProviders(): Seq[ManagementRouteProvider] = {
     val dynamicAccess = system.dynamicAccess
 
     // since often the providers are Pekko extensions, we initialize them here as the ActorSystem would otherwise

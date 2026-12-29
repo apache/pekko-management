@@ -12,8 +12,9 @@ import sbt._
 object Dependencies {
   // keep in sync with .github/workflows/unit-tests.yml
   val scala213Version = "2.13.18"
-  val scala3Version = "3.3.8"
-  val crossScalaVersions = Seq(scala213Version, scala3Version)
+  val scala3Version = "3.3.9"
+  val scala3NextVersion = "3.9.0"
+  val crossScalaVersions = Seq(scala213Version, scala3Version, scala3NextVersion)
 
   val pekkoVersion = PekkoCoreDependency.version
   val pekkoBinaryVersion = PekkoCoreDependency.default.link
@@ -23,12 +24,12 @@ object Dependencies {
   val scalaTestVersion = "3.2.20"
 
   val awsSdkVersion = "1.12.797"
-  val guavaVersion = "33.6.0-jre"
-  val jacksonVersion = "2.22.0"
+  val guavaVersion = "33.8.0-jre"
+  val jacksonVersion = "2.23.1"
 
   val log4j2Version = "2.26.1"
-  val logbackVersion = "1.5.37"
-  val slf4jVersion = "2.0.18"
+  val logbackVersion = "1.6.10"
+  val slf4jVersion = "2.0.20"
 
   // often called-in transitively with insecure versions of databind / core
   private val jacksonDatabind = Seq(
@@ -41,12 +42,12 @@ object Dependencies {
     "com.google.guava" % "guava" % guavaVersion)
 
   private val wireMockDependencies = Seq(
-    "org.wiremock" % "wiremock" % "3.13.2" % Test)
+    "org.wiremock" % "wiremock" % "3.13.3" % Test)
 
   val discoveryConsul = Seq(
     "org.apache.pekko" %% "pekko-actor" % pekkoVersion,
     "org.apache.pekko" %% "pekko-discovery" % pekkoVersion,
-    "org.kiwiproject" % "consul-client" % "1.12.1",
+    "org.kiwiproject" % "consul-client" % "1.12.3",
     "org.testcontainers" % "testcontainers-consul" % "2.0.5" % Test,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test,
     "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test,
@@ -54,14 +55,6 @@ object Dependencies {
     "ch.qos.logback" % "logback-classic" % logbackVersion % Test) ++ jacksonDatabind ++ jacksonDatatype // consul depends on insecure version of jackson
 
   val discoveryKubernetesApi = Seq(
-    "org.apache.pekko" %% "pekko-actor" % pekkoVersion,
-    "org.apache.pekko" %% "pekko-discovery" % pekkoVersion,
-    "org.apache.pekko" %% "pekko-stream" % pekkoVersion,
-    "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
-    "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
-    "org.scalatest" %% "scalatest" % scalaTestVersion % Test)
-
-  val discoveryMarathonApi = Seq(
     "org.apache.pekko" %% "pekko-actor" % pekkoVersion,
     "org.apache.pekko" %% "pekko-discovery" % pekkoVersion,
     "org.apache.pekko" %% "pekko-stream" % pekkoVersion,
@@ -82,7 +75,7 @@ object Dependencies {
     "org.apache.pekko" %% "pekko-stream" % pekkoVersion,
     "org.apache.pekko" %% "pekko-http" % pekkoHttpVersion,
     "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
-    ("software.amazon.awssdk" % "ecs" % "2.46.21").exclude("software.amazon.awssdk", "apache-client"),
+    ("software.amazon.awssdk" % "ecs" % "2.61.7").exclude("software.amazon.awssdk", "apache-client"),
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test) ++ jacksonDatabind // aws-java-sdk depends on insecure version of jackson
 
   val managementHttp = Seq(
@@ -131,7 +124,7 @@ object Dependencies {
     "org.apache.pekko" %% "pekko-http-core" % pekkoHttpVersion,
     "org.apache.pekko" %% "pekko-http-spray-json" % pekkoHttpVersion,
     "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test,
-    "org.mockito" % "mockito-core" % "5.23.0" % Test,
+    "org.mockito" % "mockito-core" % "5.25.0" % Test,
     "org.apache.pekko" %% "pekko-http-testkit" % pekkoHttpVersion % Test,
     "org.apache.pekko" %% "pekko-distributed-data" % pekkoVersion % Test,
     "org.scalatest" %% "scalatest" % scalaTestVersion % Test)

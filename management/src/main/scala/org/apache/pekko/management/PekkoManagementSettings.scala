@@ -16,8 +16,9 @@ package org.apache.pekko.management
 import java.net.InetAddress
 import java.util.Optional
 
-import scala.collection.immutable
+import scala.concurrent.duration.{ Duration, FiniteDuration }
 import scala.jdk.CollectionConverters._
+import scala.jdk.DurationConverters._
 import scala.jdk.OptionConverters._
 
 import org.apache.pekko
@@ -31,7 +32,7 @@ final class PekkoManagementSettings(val config: Config) {
   object Http {
     private val cc = managementConfig.getConfig("http")
 
-    val Hostname: String = {
+    lazy val Hostname: String = {
       val hostname = cc.getString("hostname")
       if (hostname == "<hostname>") InetAddress.getLocalHost.getHostAddress
       else if (hostname.trim() == "") InetAddress.getLocalHost.getHostAddress
@@ -60,7 +61,7 @@ final class PekkoManagementSettings(val config: Config) {
     val BasePath: Option[String] =
       Option(cc.getString("base-path")).flatMap(it => if (it.trim == "") None else Some(it))
 
-    val RouteProviders: immutable.Seq[NamedRouteProvider] = {
+    val RouteProviders: Seq[NamedRouteProvider] = {
       def validFQCN(value: Any) = {
         value != null &&
         value != "null" &&
@@ -78,6 +79,16 @@ final class PekkoManagementSettings(val config: Config) {
     }
 
     val RouteProvidersReadOnly: Boolean = cc.getBoolean("route-providers-read-only")
+
+    val GracefulTerminationTimeout: FiniteDuration = {
+      val d = cc.getDuration("graceful-termination-timeout").toScala
+      require(
+        d > Duration.Zero,
+        s"pekko.management.http.graceful-termination-timeout must be positive (was $d)")
+      d
+    }
+
+    val WarnOnMissingAuthenticator: Boolean = cc.getBoolean("warn-on-missing-authenticator")
   }
 
   /** Java API */
@@ -97,6 +108,15 @@ final class PekkoManagementSettings(val config: Config) {
 
   /** Java API */
   def getHttpRouteProviders: java.util.List[NamedRouteProvider] = Http.RouteProviders.asJava
+
+  /** Java API */
+  def getHttpRouteProvidersReadOnly: Boolean = Http.RouteProvidersReadOnly
+
+  /** Java API */
+  def getHttpGracefulTerminationTimeout: java.time.Duration = Http.GracefulTerminationTimeout.toJava
+
+  /** Java API */
+  def getHttpWarnOnMissingAuthenticator: Boolean = Http.WarnOnMissingAuthenticator
 
 }
 

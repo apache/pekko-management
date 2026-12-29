@@ -38,6 +38,7 @@ import scala.concurrent.duration._
 import scala.concurrent.Future
 import scala.concurrent.Promise
 import scala.concurrent.TimeoutException
+import scala.jdk.FutureConverters._
 import scala.util.control.NonFatal
 
 final class ClusterBootstrap(implicit system: ExtendedActorSystem) extends Extension with ManagementRouteProvider {
@@ -63,13 +64,7 @@ final class ClusterBootstrap(implicit system: ExtendedActorSystem) extends Exten
         Discovery(system).loadServiceDiscovery(otherDiscoveryMechanism)
     }
 
-  private val joinDecider: JoinDecider = {
-    system.dynamicAccess
-      .createInstanceFor[JoinDecider](
-        settings.joinDecider.implClass,
-        List((classOf[ActorSystem], system), (classOf[ClusterBootstrapSettings], settings)))
-      .get
-  }
+  private val joinDecider: JoinDecider = ClusterBootstrap.createJoinDecider(system, settings)
 
   private val _selfContactPointUri: Promise[Uri] = Promise()
 
@@ -126,14 +121,15 @@ final class ClusterBootstrap(implicit system: ExtendedActorSystem) extends Exten
    *
    * We give the required selfContactPoint some time to be set asynchronously, or else log an error.
    */
-  @InternalApi private[bootstrap] def ensureSelfContactPoint(): Unit = system.scheduler.scheduleOnce(10.seconds) {
-    if (!selfContactPoint.isCompleted) {
-      _selfContactPointUri.failure(new TimeoutException("Awaiting Bootstrap.selfContactPoint timed out."))
-      log.error(
-        "'Bootstrap.selfContactPoint' was NOT set, but is required for the bootstrap to work " +
-        "if binding bootstrap routes manually and not via pekko-management.")
+  @InternalApi private[bootstrap] def ensureSelfContactPoint(): Unit =
+    system.scheduler.scheduleOnce(ClusterBootstrap.SelfContactPointTimeout) {
+      if (!selfContactPoint.isCompleted) {
+        _selfContactPointUri.failure(new TimeoutException("Awaiting Bootstrap.selfContactPoint timed out."))
+        log.error(
+          "'Bootstrap.selfContactPoint' was NOT set, but is required for the bootstrap to work " +
+          "if binding bootstrap routes manually and not via pekko-management.")
+      }
     }
-  }
 
   /**
    * INTERNAL API
@@ -152,6 +148,35 @@ final class ClusterBootstrap(implicit system: ExtendedActorSystem) extends Exten
 }
 
 object ClusterBootstrap extends ExtensionId[ClusterBootstrap] with ExtensionIdProvider {
+
+  /**
+   * INTERNAL API
+   *
+   * How long `selfContactPoint` is given to be set before the promise behind it is failed. Anything
+   * waiting on that promise has to outlast this, so it is shared rather than restated - see
+   * `SelfAwareJoinDecider.selfContactPointTimeout`.
+   */
+  @InternalApi private[bootstrap] val SelfContactPointTimeout: FiniteDuration = 10.seconds
+
+  /**
+   * INTERNAL API
+   *
+   * Instantiates the configured `join-decider.class`, which is either a [[JoinDecider]] or a
+   * [[javadsl.JoinDecider]]. The latter is adapted to the former.
+   */
+  @InternalApi private[bootstrap] def createJoinDecider(
+      system: ExtendedActorSystem,
+      settings: ClusterBootstrapSettings): JoinDecider = {
+    val args = List((classOf[ActorSystem], system), (classOf[ClusterBootstrapSettings], settings))
+    val implClass = system.dynamicAccess.getClassFor[AnyRef](settings.joinDecider.implClass).get
+    if (classOf[javadsl.JoinDecider].isAssignableFrom(implClass)) {
+      val javaDecider = system.dynamicAccess.createInstanceFor[javadsl.JoinDecider](implClass, args).get
+      new JoinDecider {
+        override def decide(info: SeedNodesInformation): Future[JoinDecision] = javaDecider.decide(info).asScala
+      }
+    } else
+      system.dynamicAccess.createInstanceFor[JoinDecider](implClass, args).get
+  }
 
   override def lookup: ClusterBootstrap.type = ClusterBootstrap
 

@@ -1,3 +1,12 @@
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  license agreements; and to You under the Apache License, version 2.0:
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+  This file is part of the Apache Pekko project, which was derived from Akka.
+-->
+
 ## AWS API
 
 If you're using EC2 directly _or_ you're using ECS with host mode networking
@@ -198,6 +207,10 @@ pekko.discovery {
 
 This uses AWS SDK v2. The advantage here is that the SDK does
 non-blocking IO, which you probably want.
+
+Both of the discovery methods below create their `EcsAsyncClient` lazily, on the first lookup, and close it
+again during the `service-unbind` phase of Coordinated Shutdown. If discovery is never used, no client is
+created and nothing needs to be closed. A lookup made once that phase has started fails without calling ECS.
 
 @@dependency[sbt,Gradle,Maven] {
   symbol1=PekkoManagementVersion

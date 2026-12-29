@@ -41,11 +41,11 @@ class KubernetesSettingsSpec extends AnyWordSpec with Matchers {
            api-server-request-timeout=4s
         """.stripMargin).apiServerRequestTimeout shouldEqual 4.seconds
     }
-    "default tls-version to v1.2" in {
-      conf("").tlsVersion shouldEqual "TLSv1.2"
+    "default min-tls-version to v1.2" in {
+      conf("").minTlsVersion shouldEqual "TLSv1.2"
     }
     "support tls-version override" in {
-      conf("tls-version=TLSv1.3").tlsVersion shouldEqual "TLSv1.3"
+      conf("tls-version=TLSv1.3").minTlsVersion shouldEqual "TLSv1.3"
     }
     "default lease-name-max-length to 63" in {
       conf("").leaseLabelMaxLength shouldEqual 63
@@ -58,6 +58,28 @@ class KubernetesSettingsSpec extends AnyWordSpec with Matchers {
     }
     "support on-truncate-add-hash-length override" in {
       conf("on-truncate-add-hash-length=12").onTruncateAddHashLength shouldEqual 12
+    }
+    "default heartbeat-max-retries to 3" in {
+      conf("").heartbeatMaxRetries shouldEqual 3
+    }
+    "support heartbeat-max-retries override" in {
+      conf("heartbeat-max-retries=5").heartbeatMaxRetries shouldEqual 5
+    }
+    "default release-max-retries to 3" in {
+      conf("").releaseMaxRetries shouldEqual 3
+    }
+    "support release-max-retries override" in {
+      conf("release-max-retries=1").releaseMaxRetries shouldEqual 1
+    }
+    "not allow a negative heartbeat-max-retries" in {
+      intercept[IllegalArgumentException] {
+        conf("heartbeat-max-retries=-1")
+      }.getMessage shouldEqual "requirement failed: 'heartbeat-max-retries' must not be negative"
+    }
+    "not allow a negative release-max-retries" in {
+      intercept[IllegalArgumentException] {
+        conf("release-max-retries=-1")
+      }.getMessage shouldEqual "requirement failed: 'release-max-retries' must not be negative"
     }
     "not allow server request timeout greater than operation timeout" in {
       intercept[IllegalArgumentException] {

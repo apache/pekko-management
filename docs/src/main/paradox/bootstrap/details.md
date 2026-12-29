@@ -1,3 +1,12 @@
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  license agreements; and to You under the Apache License, version 2.0:
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+  This file is part of the Apache Pekko project, which was derived from Akka.
+-->
+
 # Bootstrap process 
 
 Below is a description of the bootstrap process in more detail.
@@ -67,4 +76,9 @@ forming the cluster as they expect the lookups to be consistent, this is checked
 The above section explains the default `JoinDecider` implementation. It is possible to replace the implementation with
 configuration property `join-decider.class`. See `reference.conf` and API
 documentation.
+
+A Scala implementation extends `org.apache.pekko.management.cluster.bootstrap.JoinDecider` and returns a `Future`.
+A Java implementation implements `org.apache.pekko.management.cluster.bootstrap.javadsl.JoinDecider` and returns
+a `CompletionStage`. Either way, the class must have a public constructor with `ActorSystem` and
+`ClusterBootstrapSettings` parameters.
 

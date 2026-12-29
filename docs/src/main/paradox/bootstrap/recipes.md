@@ -1,3 +1,12 @@
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  license agreements; and to You under the Apache License, version 2.0:
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+  This file is part of the Apache Pekko project, which was derived from Akka.
+-->
+
 # Bootstrap environments
 
 A set of integration tests projects can be found in [integration-test folder of the Pekko Management project](https://github.com/apache/pekko-management/tree/main/integration-test).
@@ -21,7 +30,7 @@ The recommended approach is to:
 
 * Use a Deployment for creating the pods
 * Use either the Kubernetes API or DNS for contact point discovery (details below)
-* Optionally use a service or ingress for any for traffic coming from outside of the Pekko Cluster e.g. gRPC and HTTP
+* If clients outside the Pekko cluster need access to the application, expose its endpoints (such as gRPC or HTTP) through a Kubernetes Service or Ingress
 
 ### Kubernetes Deployment
 

@@ -1,3 +1,12 @@
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  license agreements; and to You under the Apache License, version 2.0:
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+  This file is part of the Apache Pekko project, which was derived from Akka.
+-->
+
 # Apache Pekko Management
 
 Pekko Management is the core module of the management utilities which provides a central HTTP endpoint for Pekko
@@ -140,11 +149,47 @@ Scala
 Java
 :  @@snip[CodeExamples.java](/management/src/test/java/org/apache/pekko/management/CodeExamples.java){ #basic-auth }
 
-
 You can combine the two security options in order to enable HTTPS as well as basic authentication.
 In order to do this, invoke `start(transformSettings)` where `transformSettings` is a function
 to amend the `ManagementRouteProviderSettings`. Use `.withAuth` and `.withHttpsConnectionContext`
 if the `ManagementRouteProviderSettings` to enable authentication and HTTPS respectively.
+
+A warning is logged when the management HTTP endpoint is started without an authenticator. If the endpoint is intentionally
+unauthenticated, for example because it is only reachable from trusted pods within the cluster, you can acknowledge that and
+suppress the warning with:
+
+```
+pekko.management.http.warn-on-missing-authenticator = off
+```
+
+#### Basic Authentication and Cluster Bootstrap
+
+When the management endpoints require Basic Authentication, @ref[Pekko Cluster Bootstrap](bootstrap/index.md) has to
+authenticate as well, because every node probes the `/bootstrap/seed-nodes` endpoint of the other nodes. Configure
+the credentials that the bootstrap client sends, on every node, and make sure the authenticator accepts them:
+
+```
+pekko.management.cluster.bootstrap.contact-point.http-client.basic-auth {
+  username = "bootstrap"
+  password = ${?MANAGEMENT_PASSWORD}
+}
+```
+
+The `Authorization` header is only sent when `username` is not empty. Supply the password through an environment
+variable or a mounted secret rather than hardcoding it in a config file.
+
+Basic credentials are only base64 encoded, so Cluster Bootstrap only sends them over HTTPS. If credentials are
+configured and Pekko Management is not served over HTTPS, Cluster Bootstrap logs an error and does not start.
+If the connections between the nodes are protected in some other way, for example by a service mesh that applies
+mTLS, you can allow the credentials to be sent over plain HTTP:
+
+```
+pekko.management.cluster.bootstrap.contact-point.http-client.basic-auth.allow-insecure-http = on
+```
+
+While credentials are configured, a contact point is only probed for as long as service discovery keeps returning it.
+Probing of a contact point that is no longer discovered stops right away, instead of continuing until the
+`probing-failure-timeout` has passed, so that the credentials are not sent to an address that has left the deployment.
 
 ## Stopping Pekko Management
 
@@ -177,9 +222,9 @@ For example, the "Cluster HTTP Management" module exposes HTTP routes that can b
 and even trigger joining/leaving/downing decisions via HTTP calls to these routes. The routes and
 logic for these are implemented inside the `pekko-management-cluster-http`.
 
-Management route providers should be regular extensions that additionally extend the
-`org.apache.pekko.management.scaladsl.ManagementRoutesProvider` or `org.apache.pekko.management.javadsl.ManagementRoutesProvider`
-interface.
+Implement the route provider interface for the DSL you use:
+`org.apache.pekko.management.scaladsl.ManagementRouteProvider` for Scala or
+`org.apache.pekko.management.javadsl.ManagementRouteProvider` for Java.
 
 Libraries may register routes into the management routes by defining entries to this setting
 the library `reference.conf`:
@@ -193,7 +238,7 @@ pekko.management.http.routes {
 Where the `name` of the entry should be unique to allow different route providers to be registered
 by different libraries and applications.
 
-The FQCN is the fully qualified class name of the `ManagementRoutesProvider`.
+Use the fully qualified name of your provider class or of the `ExtensionIdProvider` that creates the provider.
 
 Route providers included by a library (from reference.conf) can be excluded by an application
 by using `""` or `null` as the FQCN of the named entry, for example:

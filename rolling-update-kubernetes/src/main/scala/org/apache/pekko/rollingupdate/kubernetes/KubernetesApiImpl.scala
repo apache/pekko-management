@@ -14,9 +14,10 @@
 package org.apache.pekko.rollingupdate.kubernetes
 
 import java.util.Locale
-import scala.collection.immutable
+import java.nio.charset.StandardCharsets
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.concurrent.Promise
 import scala.util.control.NonFatal
 
 import org.apache.pekko
@@ -40,18 +41,12 @@ import pekko.http.scaladsl.model._
 import pekko.http.scaladsl.model.headers.Authorization
 import pekko.http.scaladsl.model.headers.OAuth2BearerToken
 import pekko.http.scaladsl.unmarshalling.Unmarshal
-import pekko.pattern.after
+
 import pekko.pki.kubernetes.PemManagersProvider
 import pekko.util.ByteString
 
 import java.nio.file.Files
 import java.nio.file.Paths
-import java.security.KeyStore
-import java.security.SecureRandom
-import javax.net.ssl.KeyManager
-import javax.net.ssl.KeyManagerFactory
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
 
 /**
  * INTERNAL API
@@ -72,7 +67,7 @@ import javax.net.ssl.TrustManager
   private val http = Http()(system)
 
   private val scheme = if (settings.secure) "https" else "http"
-  private lazy val headers = if (settings.secure) immutable.Seq(Authorization(OAuth2BearerToken(apiToken))) else Nil
+  private lazy val headers = if (settings.secure) Seq(Authorization(OAuth2BearerToken(apiToken))) else Nil
 
   log.debug("kubernetes access namespace: {}. Secure: {}", namespace, settings.secure)
 
@@ -156,7 +151,7 @@ PUTs must contain resourceVersions. Response:
   override def updatePodCostResource(
       crName: String,
       version: String,
-      pods: immutable.Seq[PodCost]): Future[Either[PodCostResource, PodCostResource]] = {
+      pods: Seq[PodCost]): Future[Either[PodCostResource, PodCostResource]] = {
     val cr = PodCostCustomResource(Metadata(crName, Some(version)), Spec(pods))
     for {
       entity <- Marshal(cr).to[RequestEntity]
@@ -259,9 +254,7 @@ PUTs must contain resourceVersions. Response:
 
   private def pathForPodCostResource(crName: String): Uri.Path =
     Uri.Path.Empty / "apis" / "pekko.apache.org" / "v1" / "namespaces" / namespace / "podcosts" /
-    crName
-      .replaceAll("[^\\d\\w\\-\\.]", "")
-      .toLowerCase(Locale.ROOT)
+    KubernetesApi.InvalidResourceNameChars.replaceAllIn(crName, "").toLowerCase(Locale.ROOT)
 
   private def requestForPath(
       path: Uri.Path,
@@ -279,13 +272,25 @@ PUTs must contain resourceVersions. Response:
       }
     }
 
-    // make sure we always consume response body (in case of timeout)
-    val strictResponse = response.flatMap(_.toStrict(settings.bodyReadTimeout))
-
-    val timeout = after(settings.apiServiceRequestTimeout, using = system.scheduler)(
-      Future.failed(new PodCostTimeoutException(s"$timeoutMsg. Is the API server up?")))
-
-    Future.firstCompletedOf(Seq(strictResponse, timeout))
+    // Use a Promise-based pattern instead of Future.firstCompletedOf so that when the
+    // timeout fires first, we properly discard the in-flight response entity to release
+    // the HTTP connection back to the pool.
+    val promise = Promise[HttpResponse]()
+    val timeoutCancellable = system.scheduler.scheduleOnce(settings.apiServiceRequestTimeout) {
+      promise.tryFailure(new PodCostTimeoutException(s"$timeoutMsg. Is the API server up?"))
+    }
+    response.onComplete {
+      case scala.util.Success(resp) =>
+        timeoutCancellable.cancel()
+        if (!promise.trySuccess(resp)) {
+          // Timeout already fired — discard the response to release the connection
+          resp.discardEntityBytes()(pekko.stream.Materializer.matFromSystem(system))
+        }
+      case scala.util.Failure(ex) =>
+        timeoutCancellable.cancel()
+        promise.tryFailure(ex)
+    }(system.dispatcher)
+    promise.future.flatMap(_.toStrict(settings.bodyReadTimeout))
   }
 
   private def toPodCostResource(cr: PodCostCustomResource) = {
@@ -310,8 +315,7 @@ PUTs must contain resourceVersions. Response:
           Unmarshal(responseEntity).to[PodCostCustomResource].map(cr => Some(toPodCostResource(cr)))
         case StatusCodes.Conflict =>
           log.debug("creation of PodCost resource failed as already exists. Will attempt to read again")
-          entity.discardBytes()
-          // someone else has created it
+          // response entity already consumed by toStrict above; someone else has created it
           Future.successful(None)
         case StatusCodes.Unauthorized =>
           handleUnauthorized(response)
@@ -332,38 +336,29 @@ PUTs must contain resourceVersions. Response:
    * - revision=$(curl -s http://localhost:8080/apis/apps/v1/namespaces/pekko-rolling-update-demo-ns/replicasets/"$replic_set_name" | jq '.metadata.annotations["deployment.kubernetes.io/revision"]'| tr -d '"')
    */
   override def readRevision(): Future[String] = {
-    val maxTries = 5
-    def loop(tries: Int = 0): Future[Option[String]] = {
-
+    val maxRetries = 5
+    def loop(retries: Int): Future[String] = {
       val podOwnerRef = getPod().map(_.metadata.ownerReferences.filter(_.kind == "ReplicaSet").headOption)
-
       val replicaSet = podOwnerRef.flatMap {
-        case Some(podOwnerRef) => getReplicaSet(podOwnerRef.name)
-        case None              => Future.failed(new ReadRevisionException("No replica name found"))
+        case Some(owner) => getReplicaSet(owner.name)
+        case None        => Future.failed(new ReadRevisionException("No replica name found"))
       }
 
-      val revision = replicaSet.map(_.metadata.annotations.`deployment.kubernetes.io/revision`)
-      revision.map(Some(_)).recoverWith {
-        case ex =>
-          if (tries >= maxTries) {
-            Future(None)
-          } else {
-            log.warning(s"Failed to get revision ${ex.getMessage}. Try again ($tries)")
-            loop(tries + 1)
-          }
+      replicaSet.map(_.metadata.annotations.`deployment.kubernetes.io/revision`).recoverWith {
+        case NonFatal(ex) if retries < maxRetries =>
+          log.warning(s"Failed to get revision ${ex.getMessage}. Try again ($retries)")
+          loop(retries + 1)
       }
     }
 
-    loop()
-      .map {
-        case Some(revision) =>
-          log.info(s"Reading revision from Kubernetes: pekko.cluster.app-version was set to $revision")
-          revision
-        case None => throw new ReadRevisionException(s"Not able to read revision from Kubernetes.")
+    loop(0)
+      .map { revision =>
+        log.info(s"Reading revision from Kubernetes: pekko.cluster.app-version was set to $revision")
+        revision
       }
       .recover {
-        case ex =>
-          throw new ReadRevisionException(s"Error. Not able to read revision from Kubernetes: ${ex.getMessage}")
+        case NonFatal(ex) =>
+          throw new ReadRevisionException(s"Error. Not able to read revision from Kubernetes: ${ex.getMessage}", ex)
       }
   }
 
@@ -373,56 +368,51 @@ PUTs must contain resourceVersions. Response:
   private def pathForReplicaSet(replicaSetName: String): Uri.Path =
     Uri.Path.Empty / "apis" / "apps" / "v1" / "namespaces" / namespace / "replicasets" / replicaSetName
 
+  private def failedRevisionRequest(
+      resource: String,
+      response: HttpResponse,
+      failure: String => RuntimeException): Future[Nothing] = {
+    val accessHint = response.status match {
+      case StatusCodes.Unauthorized | StatusCodes.Forbidden =>
+        " Check the Kubernetes API credentials and app version RBAC settings: " +
+        "https://pekko.apache.org/docs/pekko-management/current/rolling-updates.html#app-version-from-deployment."
+      case _ => ""
+    }
+    // makeRequest returns a response whose entity is already strict.
+    Unmarshal(response.entity).to[String].map { body =>
+      throw failure(s"Kubernetes API returned ${response.status} when reading $resource.$accessHint Body: $body")
+    }
+  }
+
   private def getReplicaSet(name: String): Future[ReplicaSet] = {
     val ent = HttpEntity.Empty.withContentType(ContentTypes.`application/json`)
     val request = requestForPath(pathForReplicaSet(name), entity = ent)
-    val httpResponse = makeRequest(request, s"Timeout getting replica set '$name'")
-    for {
-      response <- httpResponse
-      responseEntity <- response.entity.toStrict(settings.bodyReadTimeout)
-      replicaSet <- response.status match {
+    makeRequest(request, s"Timeout getting replica set '$name'").flatMap { response =>
+      response.status match {
         case StatusCodes.OK =>
-          Unmarshal(responseEntity).to[ReplicaSet].recover {
+          Unmarshal(response.entity).to[ReplicaSet].recover {
             case ex =>
               throw new ReplicaSetException(s"Error while parsing ReplicaSet: ${ex.getMessage}")
           }
-        case StatusCodes.Unauthorized =>
-          handleUnauthorized(response)
-        case unexpected =>
-          responseEntity
-            .toStrict(settings.bodyReadTimeout)
-            .flatMap(e => Unmarshal(e).to[String])
-            .map(body =>
-              throw new ReplicaSetException(
-                s"Unexpected response from API server when retrieving ReplicaSet: $unexpected. Body: $body"))
+        case _ =>
+          failedRevisionRequest("ReplicaSet", response, message => new ReplicaSetException(message))
       }
-    } yield {
-      replicaSet
     }
   }
 
   private def getPod(): Future[Pod] = {
     val ent = HttpEntity.Empty.withContentType(ContentTypes.`application/json`)
     val request = requestForPath(pathForGetPod, entity = ent)
-    val httpResponse = makeRequest(request, "Timeout getting pod")
-    for {
-      response <- httpResponse
-      responseEntity <- response.entity.toStrict(settings.bodyReadTimeout)
-      pod <- response.status match {
+    makeRequest(request, "Timeout getting pod").flatMap { response =>
+      response.status match {
         case StatusCodes.OK =>
-          Unmarshal(responseEntity).to[Pod].recover {
+          Unmarshal(response.entity).to[Pod].recover {
             case ex => throw new GetPodException(s"Error while parsing Pod: ${ex.getMessage}")
           }
-        case StatusCodes.Unauthorized =>
-          handleUnauthorized(response)
-        case unexpected =>
-          Unmarshal(response.entity)
-            .to[String]
-            .map(body =>
-              throw new GetPodException(
-                s"Unexpected response from API server when retrieving Pod. StatusCode: $unexpected. Body: $body"))
+        case _ =>
+          failedRevisionRequest("Pod", response, message => new GetPodException(message))
       }
-    } yield pod
+    }
   }
 
 }
@@ -431,6 +421,10 @@ PUTs must contain resourceVersions. Response:
  * INTERNAL API
  */
 @InternalApi private[pekko] object KubernetesApiImpl {
+
+  // this module has no tls-version setting of its own; keep in sync with the other Kubernetes modules
+  private val DefaultMinTlsVersion = "TLSv1.2"
+
   def apply(log: LoggingAdapter, k8sSettings: KubernetesSettings)(implicit system: ActorSystem) = {
     implicit val blockingDispatcher: ExecutionContext = system.dispatchers.lookup(DefaultBlockingDispatcherId)
     for {
@@ -455,7 +449,7 @@ PUTs must contain resourceVersions. Response:
     val file = Paths.get(path)
     if (Files.exists(file)) {
       try {
-        Some(new String(Files.readAllBytes(file), "utf-8"))
+        Some(new String(Files.readAllBytes(file), StandardCharsets.UTF_8))
       } catch {
         case NonFatal(e) =>
           log.error(e, "Error reading {} from {}", name, path)
@@ -472,18 +466,8 @@ PUTs must contain resourceVersions. Response:
    */
   private def clientHttpsConnectionContext(k8sSettings: KubernetesSettings): Option[HttpsConnectionContext] = {
     if (k8sSettings.secure) {
-      val certificates = PemManagersProvider.loadCertificates(k8sSettings.apiCaPath)
-      val factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm)
-      val keyStore = KeyStore.getInstance("PKCS12")
-      keyStore.load(null)
-      factory.init(keyStore, Array.empty)
-      val km: Array[KeyManager] = factory.getKeyManagers
-      val tm: Array[TrustManager] =
-        PemManagersProvider.buildTrustManagers(certificates)
-      val random: SecureRandom = new SecureRandom
-      val sslContext = SSLContext.getInstance("TLSv1.2")
-      sslContext.init(km, tm, random)
-      Some(ConnectionContext.httpsClient(sslContext))
+      val sslContext = PemManagersProvider.createSslContext(k8sSettings.apiCaPath)
+      Some(ConnectionContext.httpsClient(PemManagersProvider.clientEngineFactory(sslContext, DefaultMinTlsVersion)))
     } else
       None
   }

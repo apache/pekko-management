@@ -7,6 +7,7 @@
  * This file is part of the Apache Pekko project, which was derived from Akka.
  */
 
+import com.github.sbt.git.GitPlugin.autoImport.git
 import com.lightbend.paradox.projectinfo.ParadoxProjectInfoPluginKeys._
 import sbtheader.HeaderPlugin
 import sbtheader.HeaderPlugin.autoImport._
@@ -33,6 +34,12 @@ object Common extends AutoPlugin {
     Seq(
       startYear := Some(2022),
       homepage := Some(url("https://pekko.apache.org/")),
+      releaseNotesURL := {
+        val artifactVersion = version.value
+        // Sonatype's bundle target also treats versions ending in -SNAPSHOT as snapshots.
+        if (isSnapshot.value || artifactVersion.endsWith("-SNAPSHOT")) None
+        else Some(url(s"https://pekko.apache.org/docs/pekko-management/$artifactVersion/release-notes/index.html"))
+      },
       scmInfo := Some(
         ScmInfo(url("https://github.com/apache/pekko-management"),
           "git@github.com:apache/pekko-management.git")),
@@ -43,6 +50,8 @@ object Common extends AutoPlugin {
         url("https://github.com/apache/pekko-management/graphs/contributors")),
       description := "Apache Pekko Management is a suite of tools for operating Apache Pekko Clusters.",
       crossScalaVersions := Dependencies.crossScalaVersions,
+      // all Scala 3 versions share the _3 suffix, so the scala3Next build is only tested, never published
+      publish / skip := (publish / skip).value || scalaVersion.value == Dependencies.scala3NextVersion,
       projectInfoVersion := (if (isSnapshot.value) "snapshot" else version.value),
       crossVersion := CrossVersion.binary,
       scalacOptions ++= {
@@ -66,7 +75,7 @@ object Common extends AutoPlugin {
             "-Wconf:msg=with as a type operator has been deprecated:s",
             "-Wconf:msg=Unreachable case except for null:s",
             "-Wconf:msg=is no longer supported for vararg splices:s") ++
-          (if (CrossVersion.partialVersion(scalaVersion.value).exists(_._2 < 9))
+          (if (scalaVersion.value.startsWith("3.3."))
              Seq("-Yfuture-lazy-vals", "-Wconf:msg=bad option.*-Yfuture-lazy-vals:s")
            else Seq.empty))
       },
@@ -87,13 +96,19 @@ object Common extends AutoPlugin {
            "org.apache.pekko.pattern")
        else
          Seq("-skip-packages:org.apache.pekko.pattern")),
-      Compile / doc / scalacOptions ++= Seq(
-        "-doc-source-url", {
-          val branch = if (isSnapshot.value) "master" else s"v${version.value}"
-          s"https://github.com/apache/pekko-management/tree/${branch}€{FILE_PATH_EXT}#L€{FILE_LINE}"
-        },
-        "-doc-canonical-base-url",
-        "https://pekko.apache.org/api/pekko-management/current/"),
+      Compile / doc / scalacOptions ++= {
+        val root = (LocalRootProject / baseDirectory).value.getAbsolutePath
+        val revision = if (isSnapshot.value) git.gitHeadCommit.value.getOrElse("main") else s"v${version.value}"
+        val sourceLinks =
+          if (isScala3.value)
+            Seq(s"-source-links:${root}=github://apache/pekko-management/${revision}")
+          else Seq(
+            "-sourcepath",
+            root,
+            "-doc-source-url",
+            s"https://github.com/apache/pekko-management/blob/${revision}/€{FILE_PATH_EXT}#L€{FILE_LINE}")
+        sourceLinks ++ Seq("-doc-canonical-base-url", "https://pekko.apache.org/api/pekko-management/current/")
+      },
       autoAPIMappings := true,
       javafmtSortImports := false,
       // show full stack traces and test case durations
@@ -101,7 +116,18 @@ object Common extends AutoPlugin {
       // -v Log "test run started" / "test started" / "test run finished" events on log level "info" instead of "debug".
       // -a Show stack traces and exception class name for AssertionErrors.
       testOptions += Tests.Argument(TestFrameworks.JUnit, "-v", "-a"),
-      scalaVersion := Dependencies.scala213Version)
+      scalaVersion := Dependencies.scala213Version) ++ Seq(Compile, Test).map { config =>
+      config / scalacOptions := {
+        val options = (config / scalacOptions).value
+        if (semanticdbEnabled.value) {
+          // OrganizeImports needs unused-import diagnostics, but must be able to repair them before warnings fail the build.
+          options.filterNot(option =>
+            Set("-Xfatal-warnings", "-Werror").contains(option) ||
+            (option.startsWith("-Wconf:") && option.toLowerCase.contains("unused import"))) :+
+          (if (scalaVersion.value.startsWith("2.12.")) "-Ywarn-unused:imports" else "-Wunused:imports")
+        } else options
+      }
+    }
 
   override lazy val buildSettings = Seq(
     dynverSonatypeSnapshots := true)

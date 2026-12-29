@@ -13,14 +13,10 @@
 
 package org.apache.pekko.management
 
-import scala.annotation.nowarn
-import scala.concurrent.duration.DurationInt
-
 import com.typesafe.config.ConfigFactory
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
-@nowarn("msg=deprecated")
 class HealthCheckSettingsSpec extends AnyWordSpec with Matchers {
 
   "Health Check Settings" should {

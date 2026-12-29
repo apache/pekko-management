@@ -1,3 +1,12 @@
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  license agreements; and to You under the Apache License, version 2.0:
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+  This file is part of the Apache Pekko project, which was derived from Akka.
+-->
+
 # Apache Pekko Management
 
 Pekko Management is a suite of tools for operating Pekko Clusters.
@@ -16,7 +25,6 @@ Pekko Management consists of multiple modules:
  
  * @ref[Kubernetes API](discovery/kubernetes.md)
  * @ref[Consul](discovery/consul.md)
- * @ref[Marathon API](discovery/marathon.md)
  * @ref[AWS](discovery/aws.md)
 
 Various parts of Pekko management can be used together for deploying Pekko Cluster applications to Kubernetes.
@@ -30,6 +38,7 @@ Various parts of Pekko management can be used together for deploying Pekko Clust
   - [Deploy guide for Kubernetes](kubernetes-deployment/index.md)
   - [Pekko Management](pekko-management.md)
   - [Migrating from older versions](migration.md)
+  - [Migration from 1.x to 2.x](migration-guide-1.x-2.x.md)
   - [Health Checks](healthchecks.md)
   - [Pekko Cluster Bootstrap](bootstrap/index.md)
   - [Pekko Discovery Methods](discovery/index.md)

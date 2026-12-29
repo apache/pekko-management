@@ -15,7 +15,6 @@ package org.apache.pekko.management
 
 import com.typesafe.config.Config
 
-import scala.collection.immutable
 import scala.concurrent.duration.FiniteDuration
 import scala.jdk.CollectionConverters._
 import scala.jdk.DurationConverters._
@@ -88,7 +87,6 @@ object HealthCheckSettings {
       readinessPath,
       livenessPath,
       checkDuration.toScala)
-
 }
 
 /**
@@ -101,9 +99,9 @@ object HealthCheckSettings {
  * @param checkTimeout how long to wait for all health checks to complete
  */
 final class HealthCheckSettings(
-    val startupChecks: immutable.Seq[NamedHealthCheck],
-    val readinessChecks: immutable.Seq[NamedHealthCheck],
-    val livenessChecks: immutable.Seq[NamedHealthCheck],
+    val startupChecks: Seq[NamedHealthCheck],
+    val readinessChecks: Seq[NamedHealthCheck],
+    val livenessChecks: Seq[NamedHealthCheck],
     val startupPath: String,
     val readinessPath: String,
     val livenessPath: String,

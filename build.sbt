@@ -26,7 +26,7 @@ ThisBuild / reproducibleBuildsCheckResolver := Resolver.ApacheMavenStagingRepo
 
 ThisBuild / javafmtFormatterCompatibleJavaVersion := 17
 
-ThisBuild / JupiterKeys.junitPlatformVersion := "6.1.1"
+ThisBuild / JupiterKeys.junitPlatformVersion := "6.1.3"
 
 ThisBuild / javafmt / excludeFilter := (javafmt / excludeFilter).value || new SimpleFileFilter(
   _.getCanonicalPath.contains(s"${java.io.File.separator}jdoc${java.io.File.separator}")
@@ -50,7 +50,6 @@ val userProjects: Seq[ProjectReference] = Seq[ProjectReference](
   discoveryAwsApiAsync,
   discoveryConsul,
   discoveryKubernetesApi,
-  discoveryMarathonApi,
   leaseKubernetes,
   management,
   managementPki,
@@ -74,9 +73,14 @@ lazy val root = project
     GlobalScope / parallelExecution := false)
   .enablePlugins(NoPublish)
 
-val mimaCompareVersion = "1.0.0"
-lazy val mimaPreviousArtifactsSet = mimaPreviousArtifacts := Set(
-  organization.value %% name.value % mimaCompareVersion)
+val mimaCompareVersion = "2.0.0"
+lazy val mimaPreviousArtifactsSet = mimaPreviousArtifacts := {
+  // no MiMa check for the next Scala 3 version, there are no released artifacts built with it
+  if (scalaVersion.value == Dependencies.scala3NextVersion)
+    Set.empty
+  else
+    Set(organization.value %% name.value % mimaCompareVersion)
+}
 
 lazy val discoveryKubernetesApi = pekkoModule("discovery-kubernetes-api")
   .enablePlugins(AutomateHeaderPlugin, ReproducibleBuildsPlugin)
@@ -85,13 +89,6 @@ lazy val discoveryKubernetesApi = pekkoModule("discovery-kubernetes-api")
     libraryDependencies ++= Dependencies.discoveryKubernetesApi,
     mimaPreviousArtifactsSet)
   .dependsOn(managementPki)
-
-lazy val discoveryMarathonApi = pekkoModule("discovery-marathon-api")
-  .enablePlugins(AutomateHeaderPlugin, ReproducibleBuildsPlugin)
-  .settings(
-    name := "pekko-discovery-marathon-api",
-    libraryDependencies ++= Dependencies.discoveryMarathonApi,
-    mimaPreviousArtifactsSet)
 
 lazy val discoveryAwsApi = pekkoModule("discovery-aws-api")
   .enablePlugins(AutomateHeaderPlugin, ReproducibleBuildsPlugin)
@@ -286,17 +283,6 @@ lazy val integrationTestAwsApiEc2TagBased = pekkoIntTestModule("aws-api-ec2")
     discoveryAwsApi,
     managementClusterBootstrap)
 
-lazy val integrationTestMarathonApiDocker = pekkoIntTestModule("marathon-api-docker")
-  .disablePlugins(MimaPlugin)
-  .enablePlugins(AutomateHeaderPlugin, NoPublish)
-  .settings(
-    name := "integration-test-marathon-api-docker")
-  .dependsOn(
-    management,
-    managementClusterHttp,
-    managementClusterBootstrap,
-    discoveryMarathonApi)
-
 lazy val integrationTestAwsApiEcs = pekkoIntTestModule("aws-api-ecs")
   .disablePlugins(MimaPlugin)
   .enablePlugins(AutomateHeaderPlugin)
@@ -379,6 +365,24 @@ def pekkoModule(moduleName: String): Project =
 
 def pekkoIntTestModule(moduleName: String): Project =
   Project(id = s"integration-test-$moduleName", base = file(s"integration-test/$moduleName"))
+
+addCommandAlias("sortImports", ";scalafixEnable; scalafixAll OrganizeImports; scalafmtAll")
+
+// These applications are deliberately outside the normal root aggregate.
+val integrationImportProjects = Seq(
+  "rolling-update-kubernetes-int-test",
+  "lease-kubernetes-int-test",
+  "integration-test-rolling-update-kubernetes",
+  "integration-test-kubernetes-api",
+  "integration-test-kubernetes-api-java",
+  "integration-test-kubernetes-dns",
+  "integration-test-aws-api-ec2",
+  "integration-test-aws-api-ecs",
+  "integration-test-local")
+addCommandAlias(
+  "sortIntegrationTestImports",
+  (Seq("scalafixEnable") ++ integrationImportProjects.flatMap(project =>
+    Seq(s"$project/scalafixAll OrganizeImports", s"$project/scalafmtAll"))).mkString(";", ";", ""))
 
 addCommandAlias("checkCodeStyle", "scalafmtCheckAll; scalafmtSbtCheck; javafmtCheckAll; +headerCheckAll")
 addCommandAlias("applyCodeStyle", "+headerCreateAll; scalafmtAll; scalafmtSbt; javafmtAll")
