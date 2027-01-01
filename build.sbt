@@ -22,6 +22,8 @@ commands := commands.value.filterNot { command =>
 }
 
 ThisBuild / resolvers += Resolver.ApacheMavenSnapshotsRepo
+// TODO remove once Pekko HTTP 2.1.0 is on Maven Central
+ThisBuild / resolvers += Resolver.ApacheMavenStagingRepo
 ThisBuild / reproducibleBuildsCheckResolver := Resolver.ApacheMavenStagingRepo
 
 ThisBuild / javafmtFormatterCompatibleJavaVersion := 17
